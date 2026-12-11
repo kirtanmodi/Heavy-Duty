@@ -157,6 +157,6 @@ return <PageLayout className="flex flex-col gap-7">
       </section>
 
 
-  <p className="px-1 text-sm text-text-muted">Saved on this device only · {history.length} sessions</p>
+  <p className="px-1 text-sm text-text-muted">Saved on this device only · {history.length} {history.length === 1 ? "session" : "sessions"}</p>
 </PageLayout>
 }

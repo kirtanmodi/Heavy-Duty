@@ -379,6 +379,7 @@ export function Home() {
   };
   const logged=todayEntries[0];
   const isLift=day.type==="lift";
+  const checkedCount = activeList?.flatMap(e=>e.sets).filter(s=>s.completed!==false && s.reps>0).length ?? 0;
   const count=activeList?.length??ids.length;
   return (
     <PageLayout className="note-home flex flex-col gap-7">
@@ -392,7 +393,7 @@ export function Home() {
       <section className="surface-card rounded-2xl p-4">
         {activeWorkout ? <>
           <h2 className="text-2xl font-semibold">{name??getSessionTitle(activeWorkout.dayName)}</h2>
-          <p className="mt-1 text-text-secondary">{activeList?.flatMap(e=>e.sets).filter(s=>s.completed!==false && s.reps>0).length} sets checked</p>
+          <p className="mt-1 text-text-secondary">{checkedCount} {checkedCount === 1 ? "set" : "sets"} checked</p>
           <button className="btn-primary mt-5 w-full" onClick={start} {...prefetchButtonProps(path)}>Resume workout</button>
         </> : isDoneToday ? <>
           <div className="flex items-center gap-2"><span className="check-circle done"><Icon name="check" size={16}/></span><h2 className="text-2xl font-semibold">{name??getSessionTitle(logged.day)}</h2></div>
