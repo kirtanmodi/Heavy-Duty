@@ -1,3 +1,4 @@
+import { Back } from "../components/Notes";
 import { useEffect, useRef, useState } from "react";
 import { PageLayout } from "../components/layout/PageLayout";
 import {
@@ -156,7 +157,7 @@ function ExerciseRow({ exercise, isCustom }: { exercise: Exercise; isCustom: boo
             </div>
           )}
 
-          <p className="truncate text-[13px] text-text-muted">{meta}</p>
+          {expanded && <p className="text-[13px] text-text-muted">{meta}</p>}
         </div>
 
         <button
@@ -384,7 +385,7 @@ export function Exercises() {
 
   return (
     <PageLayout className="flex flex-col gap-7">
-      {/* Header */}
+      <div className="-mb-6"><Back to="/setup">Setup</Back></div>
       <div className="flex flex-col gap-4">
         <header className="flex items-center justify-between gap-3 px-1 pt-2">
           <div className="min-w-0">
@@ -396,7 +397,7 @@ export function Exercises() {
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="btn-icon shrink-0 text-text-primary"
+            className="btn-icon shrink-0 text-ink"
             aria-label="Add exercise"
           >
             <svg

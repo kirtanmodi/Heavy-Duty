@@ -92,14 +92,14 @@ export function ExercisePickerModal({ mode, activeExerciseIds, currentExerciseId
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg-primary animate-fade-in">
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-bg-primary animate-fade-in">
       <div className="mx-auto flex min-h-0 w-full max-w-[580px] flex-1 flex-col">
         <header
           className="flex flex-col gap-3 border-b border-separator px-[1.125rem] pb-3"
           style={{ paddingTop: "max(1.25rem, calc(env(safe-area-inset-top) + 0.75rem))" }}
         >
           <div className="flex min-h-11 items-center justify-between gap-3 pl-1">
-            <h2 className="section-title">{title}</h2>
+            <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
             <button onClick={onClose} className="btn-icon shrink-0" aria-label="Close">
               <svg
                 viewBox="0 0 24 24"

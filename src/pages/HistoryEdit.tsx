@@ -81,7 +81,8 @@ export function HistoryEdit() {
 
   const handleSave = () => {
     if (!workoutId) return;
-    const cleaned = exercises.filter((e) => e.sets.some((s) => s.reps > 0));
+    const cleaned = exercises.filter((e) => e.skipped || e.sets.some((s) => s.reps > 0));
+    if (cleaned.length<exercises.length && !window.confirm("Save without the exercises that have no reps?")) return;
     updateHistoryEntry(workoutId, cleaned);
     navigate("/history");
   };
@@ -158,24 +159,8 @@ export function HistoryEdit() {
       <PageLayout withBottomNavPadding={false} className="flex flex-col gap-6 overflow-x-clip!">
         <header className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
-            <button
-              onClick={() => navigate("/history")}
-              className="btn-icon"
-              aria-label="Cancel and return to history"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-5 w-5"
-                aria-hidden="true"
-              >
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-            </button>
+            <button className="note-link" onClick={()=>navigate("/history")}>Cancel</button>
+            <button onClick={handleSave} className="note-link order-3 font-semibold">Save</button>
             <button
               onClick={() => setShowReorderControls((prev) => !prev)}
               aria-pressed={showReorderControls}
@@ -243,7 +228,7 @@ export function HistoryEdit() {
               const isLast = exIndex === exercises.length - 1;
 
               return (
-                <section key={`s-${exIndex}`} className="flex flex-col gap-2.5">
+                <section key={entry.id} className="flex flex-col gap-2.5">
                   {showReorderControls && (
                     <div className="flex items-center justify-between gap-3 pl-1">
                       <span className="section-label tabular-nums">Exercise {exIndex + 1}</span>
@@ -289,7 +274,7 @@ export function HistoryEdit() {
                     </div>
                   )}
 
-                  <ExerciseCard
+                  {!showReorderControls ? <ExerciseCard
                     mode="history-edit"
                     entry={entry}
                     exerciseIndex={exIndex}
@@ -298,7 +283,7 @@ export function HistoryEdit() {
                     onRemoveSet={handleRemoveSet}
                     onSwap={(idx) => setSwapTarget(idx)}
                     onRemove={handleRemoveExercise}
-                  />
+                  /> : <p className="section-title px-1">{entry.name}</p>}
                 </section>
               );
             })}
@@ -343,16 +328,6 @@ export function HistoryEdit() {
           )}
         </div>
 
-        <div className="sticky z-10 mt-auto" style={{ bottom: "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}>
-          <div className="glass flex flex-col gap-1 rounded-[1.25rem] bg-bg-elevated/95 p-2">
-            <button onClick={handleSave} className="btn-primary w-full text-[15px]">
-              Save changes
-            </button>
-            <p className="px-3 pb-1 text-center text-[12px] leading-snug text-text-muted">
-              Saving removes exercises with no reps.
-            </p>
-          </div>
-        </div>
       </PageLayout>
     </>
   );

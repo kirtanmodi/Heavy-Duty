@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageLayout } from "../components/layout/PageLayout";
-import { getSessionTitle, POST_LIFT_WALK } from "../data/programs";
+import { getSessionTitle, POST_LIFT_WALK, programs } from "../data/programs";
 import { formatDayDate } from "../lib/dates";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { calcProgress, calcStats, findPrevSession } from "../lib/stats";
@@ -53,29 +53,10 @@ export function WorkoutSummary() {
 
   return (
     <PageLayout withBottomNavPadding={false} className="flex flex-col gap-6 overflow-x-clip!">
-      <header className="flex flex-col items-center px-2 pt-8 text-center">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="h-8 w-8 text-accent-green"
-          aria-hidden="true"
-        >
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
-        <h1 className="page-title mt-4">Workout complete</h1>
-        <p className="mt-2 text-[15px] leading-snug text-text-secondary">
-          {getSessionTitle(lastWorkout.day)}
-        </p>
-        <p className="mt-1 text-[13px] tabular-nums text-text-muted">
-          Saved to history · {formatDayDate(lastWorkout.date)}
-          {duration ? ` · ${duration}` : ""}
-        </p>
+      <header className="pt-6">
+        <h1 className="page-title">Workout complete</h1>
+        <p className="mt-2 text-text-secondary">{programs[0].days.find(d=>d.id===lastWorkout.dayId)?.focus??getSessionTitle(lastWorkout.day)} · {formatDayDate(lastWorkout.date)}{duration && " · "+duration}</p>
       </header>
-
       <section className="surface-card overflow-hidden rounded-[1.25rem]">
         <div className="grid grid-cols-3 divide-x divide-separator py-4 text-center">
           <div className="flex flex-col items-center gap-1.5 px-2">
@@ -119,17 +100,14 @@ export function WorkoutSummary() {
       </section>
 
       {(lastWorkout.dayType ?? "lift") === "lift" && (
-        <section className="surface-card flex items-start gap-3 rounded-[1.25rem] px-4 py-3.5">
-          <span aria-hidden="true" className="mt-[0.45rem] h-2 w-2 shrink-0 rounded-full bg-accent-blue" />
-          <div className="min-w-0">
-            <p className="text-[15px] font-medium text-text-primary">{POST_LIFT_WALK.title}</p>
-            <p className="mt-0.5 text-[13px] leading-relaxed text-text-muted">{POST_LIFT_WALK.detail}</p>
-          </div>
-        </section>
+        <details className="border-l-2 border-marker px-4">
+          <summary className="cursor-pointer font-medium">{POST_LIFT_WALK.title}</summary>
+          <p className="mt-2 text-sm text-text-secondary">{POST_LIFT_WALK.detail}</p>
+        </details>
       )}
 
       {lastWorkout.exercises.length > 0 && (
-        <section className="list-group">
+        <details className="list-group"><summary className="cursor-pointer p-4 text-ink">Exercise details</summary>
           {lastWorkout.exercises.map((exercise, index) => (
             <div key={`${exercise.id}-${index}`} className="flex min-h-[3.25rem] flex-col justify-center px-4 py-3">
               <p
@@ -142,13 +120,13 @@ export function WorkoutSummary() {
               <p className="mt-0.5 text-[13px] tabular-nums text-text-muted">{describeExercise(exercise)}</p>
             </div>
           ))}
-        </section>
+        </details>
       )}
 
       <div className="sticky z-10 mt-auto" style={{ bottom: "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}>
-        <div className="glass flex flex-col gap-1 rounded-[1.25rem] bg-bg-elevated/95 p-2">
+        <div className="flex flex-col gap-1 bg-bg-primary py-2">
           <button
-            onClick={() => navigate("/")}
+            onClick={() => navigate("/",{replace:true})}
             onMouseEnter={() => prefetchRoute("/")}
             onFocus={() => prefetchRoute("/")}
             onTouchStart={() => prefetchRoute("/")}
