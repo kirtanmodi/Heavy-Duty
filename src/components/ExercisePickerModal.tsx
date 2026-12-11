@@ -88,18 +88,18 @@ export function ExercisePickerModal({ mode, activeExerciseIds, currentExerciseId
 
   const chipClass = (active: boolean) =>
     `chip relative h-9 shrink-0 px-3.5 font-medium transition-colors after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] ${
-      active ? "bg-[#f4f4f5] text-[#0b0b0c]" : "text-text-secondary active:bg-fill-strong"
+      active ? "bg-highlight text-text-primary" : "text-text-secondary active:bg-fill-strong"
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg-primary animate-fade-in">
-      <div className="mx-auto flex min-h-0 w-full max-w-[460px] flex-1 flex-col">
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col bg-bg-primary animate-fade-in">
+      <div className="mx-auto flex min-h-0 w-full max-w-[580px] flex-1 flex-col">
         <header
           className="flex flex-col gap-3 border-b border-separator px-[1.125rem] pb-3"
           style={{ paddingTop: "max(1.25rem, calc(env(safe-area-inset-top) + 0.75rem))" }}
         >
           <div className="flex min-h-11 items-center justify-between gap-3 pl-1">
-            <h2 className="section-title">{title}</h2>
+            <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
             <button onClick={onClose} className="btn-icon shrink-0" aria-label="Close">
               <svg
                 viewBox="0 0 24 24"
@@ -258,11 +258,11 @@ export function ExercisePickerModal({ mode, activeExerciseIds, currentExerciseId
       {/* Action sheet for swap mode */}
       {selectedExercise && onSelectWithAction && (
         <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/25 animate-fade-in"
           onClick={() => setSelectedExercise(null)}
         >
           <div
-            className="sheet-surface flex w-full max-w-[460px] flex-col gap-2 rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] animate-slide-up"
+            className="sheet-surface flex w-full max-w-[580px] flex-col gap-2 rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] animate-slide-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-fill-strong" />
@@ -377,11 +377,11 @@ function CreateExerciseSheet({ onCreated, onClose }: { onCreated: (exercise: Exe
   return (
     <>
       <div
-        className="fixed inset-0 z-[60] bg-black/60 animate-fade-in"
+        className="fixed inset-0 z-[60] bg-black/25 animate-fade-in"
         onClick={onClose}
       />
       <div className="fixed inset-x-0 bottom-0 z-[70] animate-slide-up">
-        <div className="sheet-surface mx-auto max-w-[460px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <div className="sheet-surface mx-auto max-w-[580px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
           <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-fill-strong" />
           <h3 className="section-title mb-4 px-1">New exercise</h3>
 

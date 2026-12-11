@@ -7,13 +7,13 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Rectangle,
+
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import type { BarShapeProps } from "recharts";
+
 import { PageLayout } from "../components/layout/PageLayout";
 import { Schedule } from "../components/Schedule";
 import {
@@ -52,8 +52,8 @@ function humanizeLabel(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const CHART_ACCENT = "#ff453a";
-const AXIS_TICK = { fontSize: 11, fill: "#85858d" };
+const CHART_ACCENT = "#ffcf4d";
+const AXIS_TICK = { fontSize: 11, fill: "#acabb0" };
 const GRID_STROKE = "rgba(255,255,255,0.05)";
 
 const tooltipStyle = {
@@ -65,7 +65,7 @@ const tooltipStyle = {
   padding: "8px 12px",
   boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
 };
-const tooltipLabelStyle = { color: "#85858d", marginBottom: 2 };
+const tooltipLabelStyle = { color: "#acabb0", marginBottom: 2 };
 const tooltipItemStyle = { color: "#ededef", padding: 0 };
 
 const muscleToGroup = new Map<string, string>();
@@ -350,7 +350,7 @@ export function Progress() {
       ) : tracked.length === 0 ? (
         <EmptyState
           title="No progress yet"
-          description="Log a few workouts to see charts and PRs."
+          description="Your lifts will appear here."
         />
       ) : (
         <>
@@ -363,7 +363,7 @@ export function Progress() {
                 aria-haspopup="dialog"
                 className="flex min-h-11 max-w-full items-center gap-1.5 rounded-[0.875rem] px-1 text-left active:bg-fill"
               >
-                <span className="min-w-0 text-[22px] font-semibold leading-tight tracking-tight text-text-primary">
+                <span className="min-w-0 text-[21px] font-semibold leading-tight tracking-tight text-text-primary">
                   {exerciseTitle}
                 </span>
                 <ChevronDownIcon
@@ -380,7 +380,7 @@ export function Progress() {
           {showExercisePicker ? (
             <>
               <div
-                className="fixed inset-0 z-[60] bg-black/60 animate-fade-in"
+                className="fixed inset-0 z-[60] bg-black/25 animate-fade-in"
                 onClick={() => setShowExercisePicker(false)}
                 aria-hidden
               />
@@ -389,7 +389,7 @@ export function Progress() {
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="exercise-picker-title"
-                  className="sheet-surface mx-auto flex max-h-[78dvh] max-w-[460px] flex-col rounded-t-[1.25rem] border-b-0"
+                  className="sheet-surface mx-auto flex max-h-[78dvh] max-w-[580px] flex-col rounded-t-[1.25rem] border-b-0"
                 >
                   <div className="shrink-0 px-5 pt-3">
                     <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-fill-strong" aria-hidden />
@@ -429,13 +429,13 @@ export function Progress() {
                             <span
                               className={`chip h-9 px-3.5 font-medium transition-colors ${
                                 active
-                                  ? "bg-[#f4f4f5] text-[#0b0b0c]"
+                                  ? "bg-highlight text-text-primary"
                                   : "text-text-secondary group-active:bg-fill-strong"
                               }`}
                             >
                               {group.label}
                               <span
-                                className={`tabular-nums ${active ? "text-[#0b0b0c]/55" : "text-text-muted"}`}
+                                className={`tabular-nums ${active ? "text-text-secondary" : "text-text-muted"}`}
                               >
                                 {group.count}
                               </span>
@@ -605,16 +605,8 @@ export function Progress() {
                       <Bar
                         dataKey="value"
                         maxBarSize={28}
-                        shape={(props: BarShapeProps) => (
-                          <Rectangle
-                            x={props.x}
-                            y={props.y}
-                            width={props.width}
-                            height={props.height}
-                            radius={[6, 6, 0, 0]}
-                            fill={props.index === chartData.length - 1 ? CHART_ACCENT : "rgba(255,255,255,0.16)"}
-                          />
-                        )}
+                        radius={[5,5,0,0]}
+                        fill={CHART_ACCENT}
                       />
                     </BarChart>
                   )}
@@ -623,7 +615,7 @@ export function Progress() {
             ) : (
               <div className="flex min-h-[8.5rem] items-center justify-center px-6 text-center">
                 <p className="text-[15px] text-text-muted">
-                  Log 2 sessions to see a chart.
+                  One more session to see a trend.
                 </p>
               </div>
             )}
@@ -631,7 +623,7 @@ export function Progress() {
 
           {prs.length > 0 ? (
             <section className="flex flex-col gap-2.5 animate-fade-up">
-              <SectionLabel>Personal bests</SectionLabel>
+              <SectionLabel>Personal records</SectionLabel>
               <div className="list-group">
                 {prs.map((pr) => (
                   <PRRow key={pr.type} pr={pr} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { Back, Icon, Sheet } from "../components/Notes";
 import { ExerciseCard } from "../components/ExerciseCard";
 import { ExercisePickerModal } from "../components/ExercisePickerModal";
 import { PageLayout } from "../components/layout/PageLayout";
@@ -16,10 +17,6 @@ import { useExerciseStore } from "../store/exerciseStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { getDaysSinceExercise, getLastSets, getRecentSessionSets, useWorkoutStore } from "../store/workoutStore";
 import type { Exercise, ExerciseEntry, LiftFocus, ProgramDay, Program, SetEntry, WorkoutEntry } from "../types";
-
-interface ExerciseGroup {
-  index: number;
-}
 
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -67,6 +64,10 @@ function ElapsedTime({ startedAt }: { startedAt: string }) {
 }
 
 /** Rest countdown and progress bar. Isolated for the same reason as ElapsedTime. */
+function Remaining({endsAt}:{endsAt:number}) {
+  return <span className="tabular-nums">{formatDuration(useCountdown(endsAt))}</span>
+}
+
 function RestCountdown({ endsAt, seconds }: { endsAt: number; seconds: number }) {
   const secondsLeft = useCountdown(endsAt);
   const fraction = seconds > 0 ? secondsLeft / seconds : 0;
@@ -76,7 +77,7 @@ function RestCountdown({ endsAt, seconds }: { endsAt: number; seconds: number })
       <div className="mt-1 h-[3px] w-full max-w-[220px] overflow-hidden rounded-full bg-fill">
         {/* scaleX runs on the compositor; animating width would re-run layout every frame */}
         <div
-          className="h-full w-full origin-left rounded-full bg-accent-red"
+          className="h-full w-full origin-left rounded-full bg-marker"
           style={{ transform: `scaleX(${fraction})`, transition: "transform 1s linear" }}
         />
       </div>
@@ -152,7 +153,8 @@ function CardioRecoveryView({
 
   return (
     <PageLayout withBottomNavPadding={false} className="flex flex-col gap-6">
-      <header className="flex items-start justify-between gap-4 px-1 pt-2">
+      <Back to="/">Today</Back>
+      <header className="-mt-4 flex items-start justify-between gap-4 px-1">
         <div className="min-w-0">
           <h1 className="page-title">{day.focus}</h1>
           {day.duration && <p className="mt-1 text-[13px] tabular-nums text-text-muted">{day.duration}</p>}
@@ -173,10 +175,10 @@ function CardioRecoveryView({
             <p className="px-1 text-[15px] leading-relaxed text-text-secondary">{day.description}</p>
           )}
           {day.tips && (
-            <section className="flex flex-col gap-1 px-1">
-              <h2 className="section-label">Tips</h2>
+            <details className="px-1">
+              <summary className="text-ink cursor-pointer">Tips</summary>
               <p className="text-[14px] leading-relaxed text-text-muted">{day.tips}</p>
-            </section>
+            </details>
           )}
         </div>
       )}
@@ -196,21 +198,21 @@ function CardioRecoveryView({
                   onClick={() => setSelectedActivity(isSelected ? null : activity.name)}
                   aria-pressed={isSelected}
                   className={`flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
-                    isSelected ? "bg-fill" : "active:bg-fill"
+                    isSelected ? "bg-highlight" : "active:bg-fill"
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="text-[15px] text-text-primary">{activity.name}</span>
-                    <span className="text-[13px] leading-snug text-text-muted">{activity.note}</span>
+                    {isSelected&&<span className="text-[13px] leading-snug text-text-secondary">{activity.note}</span>}
                   </div>
                   <span
                     aria-hidden="true"
                     className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full transition-colors ${
-                      isSelected ? "bg-text-primary" : "border-[1.5px] border-text-dim"
+                      isSelected ? "bg-marker" : "border-[1.5px] border-text-dim"
                     }`}
                   >
                     {isSelected && (
-                      <svg {...iconProps} stroke="#0b0b0c" strokeWidth={3} className="h-3 w-3">
+                      <svg {...iconProps} stroke="#312a14" strokeWidth={3} className="h-3 w-3">
                         <path d="M5 13l4 4L19 7" />
                       </svg>
                     )}
@@ -221,13 +223,6 @@ function CardioRecoveryView({
           </div>
         </section>
       )}
-
-      <button
-        onClick={() => navigate("/")}
-        className={`${isDoneToday ? "btn-secondary" : "btn-tertiary"} mt-auto w-full text-[15px]`}
-      >
-        Go back
-      </button>
 
       {!isDoneToday && (
         <>
@@ -246,13 +241,13 @@ function CardioRecoveryView({
             className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4"
             style={{ paddingBottom: "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
           >
-            <div className="mx-auto flex max-w-[428px] flex-col gap-2">
+            <div className="mx-auto flex max-w-[544px] flex-col gap-2">
               {logError && (
                 <p role="alert" className={`${floatingSurface} pointer-events-auto rounded-[1.25rem] px-4 py-2.5 text-[13px] leading-snug text-accent-orange`}>
                   {logError}
                 </p>
               )}
-              <div className={`${floatingSurface} pointer-events-auto rounded-full p-1.5`}>
+              <div className={`${floatingSurface} pointer-events-auto rounded-2xl p-1.5`}>
                 <button
                   onClick={handleMarkDone}
                   className="btn-primary w-full px-5 text-[15px]"
@@ -269,6 +264,7 @@ function CardioRecoveryView({
 }
 
 export function Workout() {
+  const requested = useLocation().state?.exerciseIds;
   const { dayId } = useParams<{ dayId: string }>();
   const navigate = useNavigate();
   const {
@@ -325,9 +321,17 @@ export function Workout() {
   const [showAddExercise, setShowAddExercise] = useState(
     () => isOpen && (!activeWorkout || activeWorkout.exercises.length === 0),
   );
-  const [showWorkoutSetup, setShowWorkoutSetup] = useState(
-    () => isOpen && (!activeWorkout || activeWorkout.exercises.length === 0),
-  );
+  const [showWorkoutSetup, setShowWorkoutSetup] = useState(false);
+  const [showList,setShowList] = useState(false);
+  const [showFinish,setShowFinish] = useState(false);
+  const [timerDetails,setTimerDetails] = useState(false);
+  const [selected,setSelected]=useState(()=>Math.max(0, activeWorkout?.exercises.findIndex(e=>!e.skipped&&e.sets.some(s=>s.completed===false))??0));
+  const jump=(index:number)=>{
+    setSelected(index);
+    setShowList(false);
+    setShowWorkoutSetup(false);
+    window.scrollTo(0,0);
+  };
   const [showCoachingHints, setShowCoachingHints] = useState(false);
   const [showRecoveryActions, setShowRecoveryActions] = useState(false);
   const [curationFeedback, setCurationFeedback] = useState<string | null>(null);
@@ -365,7 +369,7 @@ export function Workout() {
     const suggestion = getOverloadSuggestion(exercise, lastSets, olderSessions, getDaysSinceExercise(exerciseId, history));
     const sets = createMentzerSets(suggestion, exercise, { warmUp: needsWarmUpSet(exercise, earlierExercises) });
 
-    return { id: exercise.id, name: exercise.name, sets };
+    return { id: exercise.id, name: exercise.name, sets: sets.map(set => ({...set, completed: false})) };
   }, [history]);
 
   // Reset interaction flag when a new session starts
@@ -397,7 +401,9 @@ export function Workout() {
     if (todayHasCompletedSession) return;
 
     const lastWorkoutForDay = history.find((w) => w.dayId === dayId);
-    const exerciseIds = getDefaultExerciseIds(
+    const exerciseIds: string[] = Array.isArray(requested) && requested.length &&
+      requested.every((id)=>typeof id==="string" && getEffectiveExercise(id))
+      ? requested : getDefaultExerciseIds(
       day.exercises,
       lastWorkoutForDay?.exercises.map((e) => e.id),
       getEffectiveExercise,
@@ -406,24 +412,16 @@ export function Workout() {
     const exercises = exerciseIds.map((id, i) => seedExerciseEntry(id, exerciseIds.slice(0, i)));
 
     startWorkout(day.id, day.name, program.name, exercises);
-  }, [isOpen, activeWorkout, day, dayId, history, startWorkout, cancelWorkout, program.name, seedExerciseEntry, todayHasCompletedSession]);
+  }, [isOpen, requested, activeWorkout, day, dayId, history, startWorkout, cancelWorkout, program.name, seedExerciseEntry, todayHasCompletedSession]);
 
-  // Build flat list of exercise groups (one per exercise)
-  const buildGroups = (): ExerciseGroup[] => {
-    if (!activeWorkout) return [];
-    return activeWorkout.exercises.map((_, i) => ({ index: i }));
-  };
-
-  const groups = buildGroups();
-
-  // Progress calculation (exclude skipped exercises)
-  const activeExerciseCount = activeWorkout?.exercises.filter((exercise) => !exercise.skipped).length ?? 0;
+  const groups = activeWorkout?.exercises ?? [];
+  const index = Math.max(0, Math.min(selected, groups.length-1));
+  const current = groups[index];
   const totalSets = activeWorkout?.exercises.filter(e => !e.skipped).reduce((sum, e) => sum + e.sets.length, 0) ?? 0;
   const completedSets = activeWorkout?.exercises.filter(e => !e.skipped).reduce(
-    (sum, e) => sum + e.sets.filter((s) => s.weight > 0 || s.reps > 0).length,
+    (sum, e) => sum + e.sets.filter((s) => s.completed !== false && s.reps > 0).length,
     0,
   ) ?? 0;
-  const progressPct = totalSets > 0 ? (completedSets / totalSets) * 100 : 0;
   const hasPersistedSetChanges = useMemo(() => {
     if (!activeWorkout) return false;
 
@@ -436,7 +434,7 @@ export function Workout() {
       return !areSetsEqual(entry.sets, withContext.sets) && !areSetsEqual(entry.sets, withWarmUp.sets);
     });
   }, [activeWorkout, seedExerciseEntry]);
-  const hasLoggedSets = hasSessionSetInteraction || hasPersistedSetChanges;
+  const hasLoggedSets = completedSets > 0 || hasSessionSetInteraction || hasPersistedSetChanges;
   const isBodyweightOnlyMode = useCallback((entry: ExerciseEntry, exercise: Exercise) => {
     if (exercise.equipment !== "bodyweight+") return false;
     const storedMode = weightMode[entry.id];
@@ -501,6 +499,7 @@ export function Workout() {
     const exercise = { ...activeWorkout!.exercises[exerciseIndex] };
     const sets = [...exercise.sets];
     sets[setIndex] = { ...sets[setIndex], [field]: value };
+    if (field === "reps" && value === 0) sets[setIndex].completed = false;
     updateExercise(exerciseIndex, { ...exercise, sets });
   };
 
@@ -510,7 +509,7 @@ export function Workout() {
     const lastSet = exercise.sets[exercise.sets.length - 1];
     updateExercise(exerciseIndex, {
       ...exercise,
-      sets: [...exercise.sets, { weight: lastSet?.weight ?? 0, reps: lastSet?.reps ?? 0, toFailure: false, tempo: "4-1-4" }],
+      sets: [...exercise.sets, { completed: false, weight: lastSet?.weight ?? 0, reps: lastSet?.reps ?? 0, toFailure: false, tempo: "4-1-4" }],
     });
   };
 
@@ -571,15 +570,16 @@ export function Workout() {
     setBackOffFeedback(`Reduced ${entry.name} by one step (${reducedSets} set${reducedSets === 1 ? "" : "s"}).`);
   };
 
-  const handleFinish = () => {
-    const didFinish = finishWorkout();
+  const handleFinish = (scope:"all"|"checked"="checked") => {
+    setShowFinish(false);
+    const didFinish = finishWorkout(scope);
     if (!didFinish) {
-      setSessionSaveError("You already logged a session on this day. Undo or move it from the Home calendar first.");
+      setSessionSaveError("Check a set or review today’s log in the calendar.");
       return;
     }
     leavingRef.current = true;
     setIsLeaving(true);
-    navigate("/workout-summary");
+    navigate("/workout-summary",{replace:true});
   };
 
   const handleCancel = () => {
@@ -592,6 +592,7 @@ export function Workout() {
   const handleRest = (exerciseId: string) => {
     const exercise = getEffectiveExercise(exerciseId);
     if (!exercise) return;
+    setTimerDetails(false);
     timer.start(getSetRestSeconds(exercise), "Rest");
   };
 
@@ -613,28 +614,20 @@ export function Workout() {
       }
     }
 
-    if (!autoStartTimer || timer.isRunning) return;
+    if (!autoStartTimer) return;
+    setTimerDetails(false);
     timer.start(getSetRestSeconds(exercise), "Rest");
   };
 
   const handleMoveGroup = (groupIndex: number, direction: "up" | "down") => {
     if (!activeWorkout) return;
-    const targetGroupIndex = direction === "up" ? groupIndex - 1 : groupIndex + 1;
-    if (targetGroupIndex < 0 || targetGroupIndex >= groups.length) return;
-
-    const exercises = [...activeWorkout.exercises];
-    const allGroupIndices = groups.map((g) => [g.index]);
-    const temp = allGroupIndices[groupIndex];
-    allGroupIndices[groupIndex] = allGroupIndices[targetGroupIndex];
-    allGroupIndices[targetGroupIndex] = temp;
-
-    const newExercises: ExerciseEntry[] = [];
-    for (const indices of allGroupIndices) {
-      for (const idx of indices) {
-        newExercises.push(exercises[idx]);
-      }
-    }
-    reorderExercises(newExercises);
+    const dest = groupIndex + (direction === "up" ? -1 : 1);
+    if(dest<0||dest>=groups.length) return;
+    const next=[...groups];
+    [next[dest],next[groupIndex]]=[next[groupIndex],next[dest]];
+    reorderExercises(next);
+    if (index===groupIndex) setSelected(dest);
+    else if (index===dest) setSelected(groupIndex);
   };
 
   const handleSwap = (exercise: Exercise) => {
@@ -657,12 +650,14 @@ export function Workout() {
 
   const handleAddExercise = (exercise: Exercise) => {
     addExerciseToWorkout(seedExerciseEntry(exercise.id, activeWorkout?.exercises.map((e) => e.id)));
+    jump(groups.length);
     setShowAddExercise(false);
   };
 
   const handleInsertExercise = (exercise: Exercise) => {
     if (insertAtIndex === null) return;
     insertExerciseAtIndex(seedExerciseEntry(exercise.id, activeWorkout?.exercises.slice(0, insertAtIndex).map((e) => e.id)), insertAtIndex);
+    jump(insertAtIndex);
     setInsertAtIndex(null);
   };
 
@@ -687,7 +682,7 @@ export function Workout() {
     }
 
     replaceActiveWorkoutExercises(result.exerciseIds.map((id, i) => seedExerciseEntry(id, result.exerciseIds.slice(0, i))));
-    setShowWorkoutSetup(false);
+    jump(0);
 
     const skippedMsg = result.skippedSlots.length > 0
       ? ` Missing equipment for: ${result.skippedSlots.join(", ")}.`
@@ -707,12 +702,12 @@ export function Workout() {
   if (!day && !isOpen) {
     return (
       <PageLayout withBottomNavPadding={false}>
-        <div className="pt-20 text-center text-[15px] text-text-muted">Loading workout...</div>
+        <div className="pt-20 text-center text-[15px] text-text-muted">Workout unavailable. <Back to="/">Today</Back></div>
       </PageLayout>
     );
   }
 
-  if (!isOpen && day && day.type !== "lift") {
+  if (!isOpen && day && day.type !== "lift" && !activeWorkout) {
     return <CardioRecoveryView day={day} program={program} history={history} />;
   }
 
@@ -783,36 +778,23 @@ export function Workout() {
     };
   };
 
-  // Header context line: the target muscles
-  const dayDetail = isOpen ? "Freeform" : getSessionTitle(day?.name ?? "");
   const feedbackToasts = [
     backOffFeedback ? { key: "back-off", text: backOffFeedback, dismiss: () => setBackOffFeedback(null) } : null,
     curationFeedback ? { key: "curation", text: curationFeedback, dismiss: () => setCurationFeedback(null) } : null,
     restCue ? { key: "rest-cue", text: restCue, dismiss: () => setRestCue(null) } : null,
   ].filter((toast): toast is { key: string; text: string; dismiss: () => void } => toast !== null);
   const sheetBottomPadding = { paddingBottom: "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.5rem))" };
-  const renderInsertButton = (atIndex: number) => (
-    <button
-      onClick={() => setInsertAtIndex(atIndex)}
-      className="group/insert flex min-h-11 min-w-0 flex-1 items-center gap-3"
-      aria-label="Insert exercise here"
-    >
-      <span className="h-px flex-1 bg-separator" />
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-fill text-text-muted transition-colors group-active/insert:bg-fill-strong group-active/insert:text-text-primary">
-        <svg {...iconProps} strokeWidth={2} className="h-3.5 w-3.5">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      </span>
-      <span className="h-px flex-1 bg-separator" />
-    </button>
-  );
-
+  const finish=()=>setShowFinish(true);
+  const validSets=groups.filter(e=>!e.skipped).flatMap(e=>e.sets).filter(s=>s.reps>0).length;
+  const nextIndex=groups.findIndex((ex,i)=>i>index&&!ex.skipped);
+  const previousIndex=groups.reduce((last,ex,i)=>i<index&&!ex.skipped?i:last,-1);
+  const openList=()=>setShowList(true);
   return (
     <>
       {/* Rest Timer Sheet */}
-      {timer.isRunning && (
+      {timerDetails && timer.isRunning && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 px-3 animate-fade-in"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 px-3 animate-fade-in"
           style={sheetBottomPadding}
         >
           <div
@@ -839,6 +821,7 @@ export function Workout() {
               ))}
             </div>
 
+            <button onClick={()=>setTimerDetails(false)} className="btn-primary w-full">Done</button>
             <button onClick={timer.stop} className="btn-secondary w-full text-[15px]">
               Skip rest
             </button>
@@ -867,10 +850,29 @@ export function Workout() {
         </div>
       )}
 
+      {showFinish && <Sheet title="Finish workout?" onClose={()=>setShowFinish(false)}>
+        <p className="mb-4 text-text-secondary">{completedSets} of {totalSets} sets checked</p>
+        <div className="flex flex-col gap-2">
+          {completedSets>0&&<button onClick={()=>handleFinish()} className="btn-primary">{completedSets===totalSets?"Save workout":"Save checked sets only"}</button>}
+          {validSets>completedSets&&<button className="btn-secondary" onClick={()=>handleFinish("all")}>Save all {validSets} sets as shown</button>}
+          <button className="note-link" onClick={()=>setShowFinish(false)}>Keep going</button>
+          <button className="btn-danger" onClick={()=>{setShowFinish(false);setShowCancel(true)}}>Discard workout</button>
+        </div>
+      </Sheet>}
+      {showList && <Sheet title="Exercises" onClose={()=>setShowList(false)}>
+        {groups.map((e,i)=><button key={e.id} onClick={()=>jump(i)} className="note-line">
+          <span className={i===index?"text-ink":"text-text-muted"}>{i+1}</span>
+          <span className={e.skipped?"line-through text-text-muted":""}>{e.name}</span>
+          {!e.skipped && e.sets.length>0 && e.sets.every(s=>s.completed!==false && s.reps>0) && <Icon name="check"/>}
+        </button>)}
+        {current&&<button className="note-line text-ink" onClick={()=>{setShowList(false);setSwapTarget(index)}}><Icon name="swap"/>Swap current exercise</button>}
+        <button className="note-line text-ink" onClick={()=>{setShowList(false);setShowAddExercise(true)}}><Icon name="plus"/>Add exercise</button>
+        <button className="note-line text-ink" onClick={()=>{setShowList(false);setShowWorkoutSetup(true)}}><Icon name="setup"/>Reorder &amp; tools</button>
+      </Sheet>}
       {/* Exit sheet: keep going / go home / cancel */}
       {showCancel && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 px-3 animate-fade-in"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 px-3 animate-fade-in"
           style={sheetBottomPadding}
           onClick={() => setShowCancel(false)}
         >
@@ -881,7 +883,7 @@ export function Workout() {
             onClick={(e) => e.stopPropagation()}
             className="sheet-surface flex w-full max-w-[436px] flex-col gap-4 rounded-[1.25rem] p-4 pt-5 animate-slide-up"
           >
-            <p id="workout-exit-title" className="section-title px-1">Leave this workout?</p>
+            <p id="workout-exit-title" className="section-title px-1">Discard this workout?</p>
             <div className="flex flex-col gap-2">
               <button onClick={() => setShowCancel(false)} className="btn-primary w-full text-[15px]">
                 Keep going
@@ -893,10 +895,10 @@ export function Workout() {
                 }}
                 className="btn-secondary w-full text-[15px]"
               >
-                Go to Home
+                Save for later
               </button>
               <button onClick={handleCancel} className="btn-danger w-full text-[15px]">
-                Cancel workout
+                Discard workout
               </button>
             </div>
           </div>
@@ -943,48 +945,22 @@ export function Workout() {
       )}
 
       <PageLayout withBottomNavPadding={false} className="flex flex-col gap-6">
-        {/* Header */}
-        <header className="flex items-center justify-between gap-3 px-1 pt-2">
-          <div className="min-w-0">
-            <h1 className="page-title truncate">{isOpen ? "Open workout" : day!.focus}</h1>
-            <p className="mt-1 truncate text-[13px] text-text-muted">
-              {/* The elapsed time belongs to the active session, which is a different day during a conflict */}
-              {!hasDayConflict && (
-                <span className="tabular-nums">
-                  <ElapsedTime startedAt={activeWorkout.startedAt} />
-                </span>
-              )}
-              {!hasDayConflict && dayDetail && " · "}
-              {dayDetail}
-            </p>
+        <header className="flex flex-col gap-4">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
+            <Back to="/">Today</Back>
+            <h1 className="text-center text-xl font-semibold tracking-tight">{isOpen?"Open":day!.focus}</h1>
+            <button className="note-link justify-self-end" disabled={hasDayConflict} onClick={finish}>Finish</button>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              onClick={() => setShowWorkoutSetup((value) => !value)}
-              aria-expanded={showWorkoutSetup}
-              className={`chip min-h-11 gap-1.5 px-3.5 text-[14px] font-medium text-text-primary ${
-                showWorkoutSetup ? "bg-fill-strong" : "active:bg-fill-strong"
-              }`}
-            >
-              <svg {...iconProps} className="h-[18px] w-[18px]">
-                <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-                <circle cx="16" cy="7" r="2" />
-                <circle cx="10" cy="17" r="2" />
-              </svg>
-              {showWorkoutSetup ? "Done" : "Tools"}
+          {!hasDayConflict && <div>
+            <button className="flex w-full gap-1.5 pt-1" onClick={openList} aria-label="View exercise list">
+              {groups.map((e,i)=><span key={e.id} className={"h-1.5 min-w-0 flex-1 rounded-full "+(i===index?"bg-marker":!e.skipped&&e.sets.length&&e.sets.every(s=>s.completed!==false&&s.reps)?"bg-marker/50":"bg-fill-strong")}/>)}
             </button>
-            <button
-              onClick={() => setShowCancel(true)}
-              className="btn-icon shrink-0"
-              aria-label="Cancel workout"
-            >
-              <svg {...iconProps} className="h-5 w-5">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+            <div className="flex items-center justify-between text-[15px] text-text-secondary">
+              <button onClick={openList} className="flex min-h-11 items-center gap-2">{groups.length?index+1:0} of {groups.length}</button>
+              <span className="tabular-nums"><ElapsedTime startedAt={activeWorkout.startedAt}/></span>
+            </div>
+          </div>}
         </header>
-
         {/* Day conflict dialog */}
         {hasDayConflict && activeWorkout && (
           <section className="hero-surface flex flex-col gap-4 rounded-[1.25rem] p-5 animate-slide-up">
@@ -1006,7 +982,8 @@ export function Workout() {
           </section>
         )}
 
-        {/* Session tools disclosure (toggled from the header) */}
+        {!hasDayConflict && <>
+        {showWorkoutSetup && <div className="flex items-center justify-between"><h2 className="section-title">Workout tools</h2><button className="note-link" onClick={()=>setShowWorkoutSetup(false)}>Done</button></div>}
         {showWorkoutSetup && (
           <section className="list-group animate-fade-up">
             <button
@@ -1089,7 +1066,7 @@ export function Workout() {
         )}
 
         {/* Recovery note */}
-        {recoveringGroups.length > 0 && (
+        {recoveringGroups.length > 0 && (showWorkoutSetup || recoveringGroups.some(g=>groupExerciseIndices.get(g.group)?.includes(index))) && (
           <section className="surface-card-muted flex flex-col rounded-[1.25rem] px-4 py-3">
             <div className="flex items-start gap-2.5">
               <span aria-hidden="true" className="mt-[0.45rem] h-1.5 w-1.5 shrink-0 rounded-full bg-accent-orange" />
@@ -1179,65 +1156,29 @@ export function Workout() {
           </section>
         )}
 
-        {/* Exercise groups — in edit mode each card gets one control row: insert-before + reorder */}
-        {groups.length > 0 && (
-          <div className="flex flex-col gap-3">
-            {groups.map((group, groupIndex) => {
-              const isFirst = groupIndex === 0;
-              const isLast = groupIndex === groups.length - 1;
-
-              return (
-                <section key={`s-${group.index}`} className="flex flex-col gap-2">
-                  {showWorkoutSetup && (
-                    <div className="flex items-center gap-3">
-                      {renderInsertButton(group.index)}
-                      <div className="flex shrink-0 rounded-full bg-fill">
-                        <button
-                          onClick={() => handleMoveGroup(groupIndex, "up")}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full text-text-secondary transition-colors active:bg-fill-strong ${isFirst ? "pointer-events-none opacity-30" : ""}`}
-                          aria-label="Move up"
-                        >
-                          <svg {...iconProps} className="h-[18px] w-[18px]">
-                            <path d="M18 15l-6-6-6 6" />
-                          </svg>
-                        </button>
-                        <button
-                          onClick={() => handleMoveGroup(groupIndex, "down")}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full text-text-secondary transition-colors active:bg-fill-strong ${isLast ? "pointer-events-none opacity-30" : ""}`}
-                          aria-label="Move down"
-                        >
-                          <svg {...iconProps} className="h-[18px] w-[18px]">
-                            <path d="M6 9l6 6 6-6" />
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  <ExerciseCard {...buildCardProps(group.index)} />
-                </section>
-              );
-            })}
-            {showWorkoutSetup && renderInsertButton(activeWorkout.exercises.length)}
+        {showWorkoutSetup ? <section className="flex flex-col gap-3">
+          <div className="list-group px-3">
+            {groups.map((ex,i)=><div key={ex.id} className="note-line">
+              <button className="flex min-h-11 flex-1 items-center text-left" onClick={()=>jump(i)}>{ex.name}</button>
+              <div className="flex shrink-0">
+                <button className="btn-icon" aria-label={"Insert before "+ex.name} onClick={()=>setInsertAtIndex(i)}><Icon name="plus" size={18}/></button>
+                <button className="btn-icon rotate-90" aria-label="Move up" disabled={i===0} onClick={()=>handleMoveGroup(i,"up")}><Icon name="left" size={18}/></button>
+                <button className="btn-icon rotate-90" aria-label="Move down" disabled={i===groups.length-1} onClick={()=>handleMoveGroup(i,"down")}><Icon name="right" size={18}/></button>
+              </div>
+            </div>)}
           </div>
-        )}
-
-        {/* Add exercise / leave edit mode */}
-        {showWorkoutSetup && (
-          <div className="flex flex-col gap-1">
-            <button
-              onClick={() => setShowAddExercise(true)}
-              className={`${activeWorkout.exercises.length === 0 ? "btn-primary" : "btn-secondary"} w-full text-[15px]`}
-            >
-              <svg {...iconProps} className="h-[18px] w-[18px]">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Add exercise
-            </button>
-            <button onClick={() => setShowWorkoutSetup(false)} className="btn-tertiary w-full text-[15px]">
-              Back to logging
+          <button onClick={()=>setShowAddExercise(true)} className="btn-secondary w-full">Add exercise</button>
+          <button onClick={()=>setShowWorkoutSetup(false)} className="note-link">Back to logging</button>
+        </section> : current && <section className="-mt-4">
+          <ExerciseCard key={current.id} {...buildCardProps(index)} onBrowse={openList}/>
+          <div className="mt-5 flex gap-2">
+            {previousIndex>=0 && <button className="btn-secondary w-12 shrink-0" onClick={()=>jump(previousIndex)} aria-label="Previous exercise"><Icon name="left" size={19}/></button>}
+            <button className="btn-secondary min-h-12 flex-1 bg-bg-card text-[17px]" onClick={()=>nextIndex<0?finish():jump(nextIndex)}>
+              {nextIndex<0?"Finish workout":"Next exercise"}<Icon name={nextIndex<0?"check":"arrow"} size={20}/>
             </button>
           </div>
-        )}
+        </section>}
+        </>}
 
         {/* Spacer so the last card clears the floating finish bar (grows with toasts / errors) */}
         <div
@@ -1257,7 +1198,7 @@ export function Workout() {
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4"
         style={sheetBottomPadding}
       >
-        <div className="mx-auto flex max-w-[428px] flex-col gap-2">
+        <div className="mx-auto flex max-w-[544px] flex-col gap-2">
           {feedbackToasts.map((toast) => (
             <div
               key={toast.key}
@@ -1281,25 +1222,13 @@ export function Workout() {
               {sessionSaveError}
             </p>
           )}
-          <div className={`${floatingSurface} pointer-events-auto flex items-center gap-4 rounded-full py-1.5 pl-5 pr-1.5`}>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <p className="truncate text-[13px] tabular-nums text-text-muted">
-                <span className="font-semibold text-text-primary">{completedSets}/{totalSets}</span> sets · {activeExerciseCount} exercise{activeExerciseCount !== 1 ? "s" : ""}
-              </p>
-              <div className="h-[3px] overflow-hidden rounded-full bg-fill">
-                <div
-                  className="h-full rounded-full bg-text-primary transition-[width] duration-500"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
+          {timer.endsAt!==null && !timerDetails && <div className="pointer-events-auto flex items-center justify-between gap-1 rounded-2xl bg-bg-card px-4 py-1 shadow-lg">
+            <button className="min-h-11 text-lg font-semibold" aria-label="Rest timer settings" onClick={()=>setTimerDetails(true)}>Rest <Remaining endsAt={timer.endsAt}/></button>
+            <div className="flex gap-4">
+              <button className="note-link min-w-11" onClick={()=>timer.start(Math.max(0,Math.ceil((timer.endsAt!-Date.now())/1000))+15)}>+15 s</button>
+              <button className="note-link min-w-11" onClick={timer.stop}>Skip</button>
             </div>
-            <button
-              onClick={handleFinish}
-              className={`${totalSets === 0 || hasDayConflict ? "btn-secondary" : "btn-primary"} shrink-0 px-7 text-[15px]`}
-            >
-              Finish
-            </button>
-          </div>
+          </div>}
         </div>
       </div>
     </>

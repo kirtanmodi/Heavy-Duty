@@ -35,6 +35,8 @@ export interface Exercise {
 }
 
 export interface SetEntry {
+  // Only active sessions use this flag. Legacy entries have no explicit checkmarks.
+  completed?: boolean;
   weight: number;
   reps: number;
   toFailure: boolean;

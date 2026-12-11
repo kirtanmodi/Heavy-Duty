@@ -6,39 +6,7 @@ import { getSessionTitle, programs } from "../data/programs";
 import type { WorkoutEntry, ExerciseEntry, SetEntry } from "../types";
 import { formatDayDate, formatMonthYear } from "../lib/dates";
 
-function calcStats(workout: WorkoutEntry) {
-  let totalSets = 0;
-  let totalVolume = 0;
-  let totalExercises = 0;
-  for (const ex of workout.exercises) {
-    if (ex.skipped) continue;
-    totalExercises++;
-    totalSets += ex.sets.length;
-    for (const s of ex.sets) totalVolume += s.weight * s.reps;
-  }
-  return { totalExercises, totalSets, totalVolume };
-}
-
-function findPrevSession(workout: WorkoutEntry, history: WorkoutEntry[]): WorkoutEntry | null {
-  const idx = history.indexOf(workout);
-  for (let i = idx + 1; i < history.length; i++) {
-    if (history[i].dayId === workout.dayId) return history[i];
-  }
-  return null;
-}
-
-function calcProgress(current: WorkoutEntry, prev: WorkoutEntry | null) {
-  if (!prev) return null;
-  const curVol = calcStats(current).totalVolume;
-  const prevVol = calcStats(prev).totalVolume;
-  if (prevVol === 0) return null;
-  const delta = curVol - prevVol;
-  const pct = (delta / prevVol) * 100;
-  return {
-    volumePercent: pct,
-    type: delta > 0 ? "increase" : delta < 0 ? "decrease" : "same",
-  } as const;
-}
+import {calcStats,calcProgress,findPrevSession} from "../lib/stats";
 
 function formatVolume(vol: number): string {
   if (vol >= 1000000) return `${(vol / 1000000).toFixed(1)}M`;
@@ -63,16 +31,8 @@ function groupByMonth(workouts: WorkoutEntry[]): MonthGroup[] {
 }
 
 /** Small type dot: green lift, blue cardio, softer blue recovery, dim rest, yellow open. */
-function getDotClass(workout: WorkoutEntry): string {
-  const dayType = workout.dayType ?? "lift";
-  if (dayType === "cardio") return "bg-accent-blue";
-  if (dayType === "recovery") return "bg-accent-blue/60";
-  if (dayType === "rest") return "bg-text-dim";
-  return workout.dayId === "open" ? "bg-accent-yellow" : "bg-accent-green";
-}
-
 function getWorkoutTitle(workout: WorkoutEntry): string {
-  return getSessionTitle(workout.day);
+  return programs[0].days.find(d=>d.id===workout.dayId)?.focus??getSessionTitle(workout.day);
 }
 
 function getWorkoutTypeLabel(workout: WorkoutEntry): string {
@@ -81,8 +41,8 @@ function getWorkoutTypeLabel(workout: WorkoutEntry): string {
   return dayType.charAt(0).toUpperCase() + dayType.slice(1);
 }
 
-const filterChipBase = "chip h-9 shrink-0 px-3.5 font-medium transition-colors";
-const filterChipActive = "bg-[#f4f4f5] text-[#0b0b0c]";
+const filterChipBase = "chip h-9 shrink-0 bg-transparent px-3 font-medium transition-colors";
+const filterChipActive = "bg-fill-strong text-text-primary";
 const filterChipIdle = "text-text-secondary active:bg-fill-strong";
 
 function filterChipClass(active: boolean): string {
@@ -97,6 +57,7 @@ export function History() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(new Set());
+  const [query,setQuery]=useState("");
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [exerciseFilter, setExerciseFilter] = useState<string | null>(null);
 
@@ -110,8 +71,9 @@ export function History() {
     if (exerciseFilter) {
       filtered = filtered.filter((w) => w.exercises.some((e) => e.id === exerciseFilter));
     }
-    return filtered;
-  }, [history, activeFilter, exerciseFilter]);
+    const q=query.trim().toLowerCase();
+    return q?filtered.filter(w=>[getWorkoutTitle(w),w.day,w.activityName,formatDayDate(w.date),...w.exercises.map(e=>e.name)].some(s=>s?.toLowerCase().includes(q))):filtered;
+  }, [history, activeFilter, exerciseFilter, query]);
   const monthGroups = useMemo(() => groupByMonth(filteredHistory), [filteredHistory]);
 
   const exerciseNames = useMemo(() => {
@@ -125,7 +87,7 @@ export function History() {
   }, [history]);
 
   const exerciseFilterLabel = exerciseFilter ? exerciseNames.get(exerciseFilter) ?? exerciseFilter : null;
-  const hasActiveFilters = activeFilter !== "all" || exerciseFilter !== null;
+  const hasActiveFilters = activeFilter !== "all" || exerciseFilter !== null || query.length>0;
   const hasCardioHistory = history.some((w) => (w.dayType ?? "lift") !== "lift");
   const hasOpenHistory = history.some((w) => w.dayId === "open");
 
@@ -139,6 +101,7 @@ export function History() {
   };
 
   const clearFilters = () => {
+    setQuery("");
     setActiveFilter("all");
     setExerciseFilter(null);
   };
@@ -157,8 +120,9 @@ export function History() {
 
         {history.length > 0 && (
           <div className="flex flex-col gap-3">
+            <input type="search" aria-label="Search history" placeholder="Search workouts or exercises" value={query} onChange={e=>setQuery(e.target.value)} className="input-shell input-focus h-11 w-full px-4"/>
             <div
-              className="-mx-[1.125rem] flex gap-2 overflow-x-auto scrollbar-hide px-[1.125rem]"
+              className="flex gap-1 overflow-x-auto scrollbar-hide rounded-xl bg-fill p-1"
               role="group"
               aria-label="Filter sessions"
             >
@@ -194,7 +158,7 @@ export function History() {
                   aria-pressed={activeFilter === "cardio-all"}
                   className={filterChipClass(activeFilter === "cardio-all")}
                 >
-                  Cardio, recovery and rest
+                  Other
                 </button>
               )}
             </div>
@@ -256,7 +220,7 @@ export function History() {
             </p>
           </div>
           <button onClick={() => navigate("/")} className="btn-primary mt-2 px-7 text-[15px]">
-            Start workout
+            Go to Today
           </button>
         </section>
       ) : filteredHistory.length === 0 ? (
@@ -294,8 +258,8 @@ export function History() {
                 </span>
               </div>
 
-              <div className="flex flex-col gap-2.5">
-                {group.workouts.map((workout, index) => {
+              <div className="list-group">
+                {group.workouts.map((workout) => {
                   const expanded = expandedSessions.has(workout.id);
                   const stats = calcStats(workout);
                   const prev = findPrevSession(workout, history);
@@ -310,8 +274,7 @@ export function History() {
                   return (
                     <section
                       key={workout.id}
-                      className="surface-card animate-fade-up overflow-hidden rounded-[1.25rem]"
-                      style={{ animationDelay: `${index * 35}ms` }}
+                      className="overflow-hidden"
                     >
                       <button
                         onClick={() => toggleSession(workout.id)}
@@ -322,7 +285,6 @@ export function History() {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${getDotClass(workout)}`} aria-hidden="true" />
                             <h3 className="section-title min-w-0 truncate">
                               {title}
                             </h3>
@@ -330,9 +292,10 @@ export function History() {
                           <p className="mt-0.5 text-[13px] text-text-muted">
                             {formatDayDate(workout.date)}
                             {showTypeLabel && <> · {typeLabel}</>}
+                            {!expanded && (isCardioEntry ? (workout.activityName && " · "+workout.activityName) : " · "+stats.totalSets+(stats.totalSets===1?" set":" sets"))}
                           </p>
 
-                          {isCardioEntry ? (
+                          {expanded && (isCardioEntry ? (
                             <p className="mt-1.5 truncate text-[13px] text-text-secondary">
                               {workout.activityName ?? `${typeLabel} session`}
                             </p>
@@ -361,7 +324,7 @@ export function History() {
                                 </>
                               )}
                             </p>
-                          )}
+                          ))}
                         </div>
 
                         <span
@@ -382,7 +345,7 @@ export function History() {
                         </span>
                       </button>
 
-                      {workout.exercises.length > 0 && (
+                      {expanded && workout.exercises.length > 0 && (
                         /* Tapping the row's empty space still toggles the card, as it did when tags lived inside the button. */
                         <div
                           className="flex gap-1.5 overflow-x-auto scrollbar-hide px-4 pb-3.5"
@@ -408,7 +371,7 @@ export function History() {
                                 }}
                                 className={`chip chip-muted min-h-8 shrink-0 text-[12px] font-medium transition-colors ${
                                   exerciseFilter === ex.id
-                                    ? "bg-fill-strong text-text-primary ring-1 ring-inset ring-white/15"
+                                    ? "bg-fill-strong text-text-primary ring-1 ring-inset ring-black/15"
                                     : "text-text-secondary active:bg-fill-strong"
                                 }`}
                               >
@@ -464,7 +427,7 @@ export function History() {
                             <div className="mt-3 flex items-center gap-2">
                               <button
                                 onClick={() => navigate(`/history/${workout.id}/edit`)}
-                                className="btn-secondary min-w-0 flex-1 text-[15px]"
+                                className="note-link min-w-0 flex-1 text-[15px]"
                               >
                                 Edit workout
                               </button>

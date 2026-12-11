@@ -1,3 +1,4 @@
+import { Back } from "../components/Notes";
 import { useEffect, useState } from "react";
 import { PageLayout } from "../components/layout/PageLayout";
 import { gymEquipmentOptions } from "../lib/curatedWorkout";
@@ -31,20 +32,20 @@ function PlusIcon() {
   );
 }
 
-/** Neutral selection mark: solid white with a dark check when on, a quiet ring when off. */
+/** Neutral selection mark: gold with a dark check when on, a quiet ring when off. */
 function CheckMark({ on, shape = "circle" }: { on: boolean; shape?: "circle" | "square" }) {
   return (
     <span
       aria-hidden="true"
       className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center transition-colors ${
         shape === "circle" ? "rounded-full" : "rounded-[7px]"
-      } ${on ? "bg-text-primary" : "border-[1.5px] border-text-dim"}`}
+      } ${on ? "bg-marker" : "border-[1.5px] border-text-dim"}`}
     >
       {on && (
         <svg
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#0b0b0c"
+          stroke="#312a14"
           strokeWidth="3"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -89,7 +90,7 @@ function EquipmentSheet({
   return (
     <>
       <div
-        className="fixed inset-0 z-[60] bg-black/60 animate-fade-in"
+        className="fixed inset-0 z-[60] bg-black/25 animate-fade-in"
         onClick={onClose}
       />
       <div className="fixed inset-x-0 bottom-0 z-[70] animate-slide-up">
@@ -97,7 +98,7 @@ function EquipmentSheet({
           role="dialog"
           aria-modal="true"
           aria-labelledby="equipment-sheet-title"
-          className="sheet-surface mx-auto max-w-[460px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+          className="sheet-surface mx-auto max-w-[580px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
         >
           <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-fill-strong" />
 
@@ -139,7 +140,7 @@ function EquipmentSheet({
                       aria-pressed={active}
                       className={`chip min-h-11 px-4 text-[14px] font-medium transition-colors ${
                         active
-                          ? "bg-[#f4f4f5] text-[#0b0b0c]"
+                          ? "bg-highlight text-text-primary"
                           : "text-text-secondary active:bg-fill-strong"
                       }`}
                     >
@@ -350,6 +351,8 @@ function CategoryHeader({
 /* ── Main page ──────────────────────────────────────────────── */
 
 export function MyGym() {
+  const [search,setSearch]=useState("");
+  const matches=(label:string)=>label.toLowerCase().includes(search.trim().toLowerCase());
   const [showSheet, setShowSheet] = useState<{ mode: "add" | "edit"; item?: CustomGymEquipment } | null>(null);
   const [bulkMode, setBulkMode] = useState(false);
   const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set());
@@ -393,7 +396,8 @@ export function MyGym() {
   );
 
   const categories = ["Machines", "Free Weights", "Cardio"] as const;
-  const hasCustom = customGymEquipment.length > 0;
+  const visibleCustom = customGymEquipment.filter(c=>matches(c.label));
+  const hasCustom = visibleCustom.length > 0;
 
   const totalItems = gymEquipmentOptions.length + customGymEquipment.length;
   const availableCount =
@@ -420,12 +424,12 @@ export function MyGym() {
   };
 
   const handleBulkSelectAllCustom = () => {
-    setBulkSelected(new Set(customGymEquipment.map((c) => c.id)));
+    setBulkSelected(new Set(visibleCustom.map((c) => c.id)));
   };
 
   return (
     <PageLayout className="flex flex-col gap-7">
-      {/* Header */}
+      <div className="-mb-6"><Back to="/setup">Setup</Back></div>
       <header className="flex items-center justify-between gap-3 px-1 pt-2">
         <div className="min-w-0">
           <h1 className="page-title">My Gym</h1>
@@ -436,16 +440,17 @@ export function MyGym() {
         <button
           type="button"
           onClick={() => setShowSheet({ mode: "add" })}
-          className="btn-icon shrink-0 text-text-primary"
+          className="btn-icon shrink-0 text-ink"
           aria-label="Add equipment"
         >
           <PlusIcon />
         </button>
       </header>
 
-      {/* Equipment list by category */}
+      <input type="search" className="input-shell input-focus -mt-2 h-11 w-full px-4" aria-label="Search equipment" placeholder="Search equipment" value={search} onChange={e=>{setSearch(e.target.value);exitBulkMode()}}/>
+      {!hasCustom && !gymEquipmentOptions.some(o=>matches(o.label))&&<p className="text-center text-text-muted">No matching equipment</p>}
       {categories.map((cat) => {
-        const items = groupedStatic[cat] || [];
+        const items = (groupedStatic[cat] || []).filter(i=>matches(i.label));
         if (items.length === 0) return null;
         const catAvailable = items.filter((i) => gymEquipment[i.id]).length;
 
@@ -525,7 +530,7 @@ export function MyGym() {
           )}
 
           <div className="list-group">
-            {customGymEquipment.map((item) => (
+            {visibleCustom.map((item) => (
               <EquipmentRow
                 key={item.id}
                 label={item.label}
@@ -560,7 +565,7 @@ export function MyGym() {
         <div className="list-group">
           <button
             type="button"
-            onClick={resetGymEquipment}
+            onClick={()=>{if(window.confirm("Reset equipment and remove all custom items?")){resetGymEquipment();exitBulkMode();setSearch("")}}}
             className="flex min-h-[3.25rem] w-full items-center px-4 py-3 text-left text-[15px] text-accent-red transition-colors active:bg-fill"
           >
             Reset all equipment

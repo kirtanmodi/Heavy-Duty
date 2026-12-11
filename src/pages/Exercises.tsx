@@ -1,3 +1,4 @@
+import { Back } from "../components/Notes";
 import { useEffect, useRef, useState } from "react";
 import { PageLayout } from "../components/layout/PageLayout";
 import {
@@ -156,7 +157,7 @@ function ExerciseRow({ exercise, isCustom }: { exercise: Exercise; isCustom: boo
             </div>
           )}
 
-          <p className="truncate text-[13px] text-text-muted">{meta}</p>
+          {expanded && <p className="text-[13px] text-text-muted">{meta}</p>}
         </div>
 
         <button
@@ -261,7 +262,7 @@ function AddExerciseSheet({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[60] bg-black/60 animate-fade-in"
+        className="fixed inset-0 z-[60] bg-black/25 animate-fade-in"
         onClick={onClose}
       />
 
@@ -271,7 +272,7 @@ function AddExerciseSheet({
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-exercise-title"
-          className="sheet-surface mx-auto max-w-[460px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+          className="sheet-surface mx-auto max-w-[580px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
         >
           {/* Handle */}
           <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-fill-strong" />
@@ -384,7 +385,7 @@ export function Exercises() {
 
   return (
     <PageLayout className="flex flex-col gap-7">
-      {/* Header */}
+      <div className="-mb-6"><Back to="/setup">Setup</Back></div>
       <div className="flex flex-col gap-4">
         <header className="flex items-center justify-between gap-3 px-1 pt-2">
           <div className="min-w-0">
@@ -396,7 +397,7 @@ export function Exercises() {
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="btn-icon shrink-0 text-text-primary"
+            className="btn-icon shrink-0 text-ink"
             aria-label="Add exercise"
           >
             <svg
@@ -507,7 +508,7 @@ export function Exercises() {
                 aria-pressed={!activeGroup}
                 className={`chip h-9 shrink-0 px-3.5 font-medium transition-colors ${
                   !activeGroup
-                    ? "bg-[#f4f4f5] text-[#0b0b0c]"
+                    ? "bg-highlight text-text-primary"
                     : "text-text-secondary active:bg-fill-strong"
                 }`}
               >
@@ -528,14 +529,14 @@ export function Exercises() {
                     aria-pressed={isActive}
                     className={`chip h-9 shrink-0 px-3.5 font-medium transition-colors ${
                       isActive
-                        ? "bg-[#f4f4f5] text-[#0b0b0c]"
+                        ? "bg-highlight text-text-primary"
                         : "text-text-secondary active:bg-fill-strong"
                     }`}
                   >
                     {group.label}
                     <span
                       className={`tabular-nums ${
-                        isActive ? "text-[#0b0b0c]/55" : "text-text-muted"
+                        isActive ? "text-text-secondary" : "text-text-muted"
                       }`}
                     >
                       {count}

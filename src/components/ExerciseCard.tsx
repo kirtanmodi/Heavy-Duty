@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { Icon } from "./Notes";
 import { getEffectiveExercise } from "../data/exercises";
 import { checkPR, hasPR, getPRLabel } from "../lib/records";
 import { getLastSets, useWorkoutStore } from "../store/workoutStore";
@@ -13,6 +13,7 @@ interface RestButton {
 }
 
 interface ExerciseCardProps {
+  onBrowse?: ()=>void;
   mode?: "workout" | "history-edit";
   entry: ExerciseEntry;
   exerciseIndex: number;
@@ -182,6 +183,7 @@ function RemoveConfirm({ onConfirm, onCancel }: { onConfirm: () => void; onCance
 
 export function ExerciseCard({
   mode = "workout",
+  onBrowse,
   entry,
   exerciseIndex,
   onSetChange,
@@ -202,12 +204,9 @@ export function ExerciseCard({
 }: ExerciseCardProps) {
   const [removeConfirm, setRemoveConfirm] = useState(false);
   const [weightOverride, setWeightOverride] = useState<boolean | undefined>(undefined);
-  // Label sets by role (warm-up vs working) whenever the entry carries working-set flags
-  const hasWorkingSetFlags = entry.sets.some((set) => set.toFailure);
   const [showMenu, setShowMenu] = useState(false);
   const [menuUp, setMenuUp] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [completedSets, setCompletedSets] = useState<Set<number>>(new Set());
   const menuRef = useRef<HTMLDivElement>(null);
   const { weightMode, setWeightMode, equipmentOverride, setEquipmentOverride } = useExerciseStore();
   const history = useWorkoutStore((s) => s.history);
@@ -313,33 +312,19 @@ export function ExerciseCard({
     setRemoveConfirm(false);
   };
 
-  const toggleSetComplete = (setIndex: number) => {
-    const wasComplete = completedSets.has(setIndex);
-    setCompletedSets((prev) => {
-      const next = new Set(prev);
-      if (next.has(setIndex)) next.delete(setIndex);
-      else next.add(setIndex);
-      return next;
-    });
-    if (!wasComplete && onSetComplete) {
-      onSetComplete(exerciseIndex, setIndex);
-    }
+  const isSetComplete = (set: SetEntry) => set.completed !== false && set.reps > 0;
+  const toggleSetComplete = (index:number) => {
+    const set = entry.sets[index];
+    const next = !isSetComplete(set);
+    onSetChange(exerciseIndex, index, "completed", next);
+    if(next) onSetComplete?.(exerciseIndex, index);
   };
-
-  const isSetComplete = (set: SetEntry, setIndex: number): boolean => {
-    if (completedSets.has(setIndex)) return true;
-    if (bwMode) return set.reps > 0;
-    return set.weight > 0 && set.reps > 0;
-  };
-
-  const completedCount = entry.sets.filter((s, i) => isSetComplete(s, i)).length;
-  const totalSets = entry.sets.length;
   const equipmentLabel = formatEquipment(exercise.equipment);
   const toolsLabel = showDetails ? "Done editing" : "Edit sets and equipment";
 
-  const getSetPR = (set: SetEntry, setIndex: number) => {
+  const getSetPR = (set: SetEntry) => {
     if (!showOverloadBanner) return null;
-    if (!isSetComplete(set, setIndex)) return null;
+    if (!isSetComplete(set)) return null;
     if (set.reps === 0) return null;
     const pr = checkPR(entry.id, set, history);
     return hasPR(pr) ? getPRLabel(pr) : null;
@@ -354,75 +339,25 @@ export function ExerciseCard({
           ? "bg-accent-blue"
           : "bg-text-muted";
 
-  // Set removal lives behind the edit disclosure mid-workout; the history edit screen is
-  // already an editing context, so it stays visible there.
   const showSetRemoval = showDetails || isHistoryEdit;
-
-  // Shared column template keeps the header row and every set row aligned. The right-hand
-  // columns (Fail, remove) are identical in both templates so stacked cards line up.
-  const gridCols = bwMode
-    ? showSetRemoval
-      ? "grid-cols-[2rem_minmax(0,1fr)_2.5rem_1rem]"
-      : "grid-cols-[2rem_minmax(0,1fr)_2.5rem]"
-    : showSetRemoval
-      ? "grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_2.5rem_1rem]"
-      : "grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_2.5rem]";
-  // A tighter gap while the remove column is showing keeps 5-character weights legible.
-  const gridGap = showSetRemoval ? "gap-x-1" : "gap-x-1.5";
-
+  const grid = "set-grid" + (bwMode ? " bodyweight" : "");
   return (
-    <div className="surface-card relative rounded-[1.25rem] p-4">
+    <div className={isHistoryEdit?"edit-card surface-card relative rounded-2xl p-4":"relative"}>
       <div className="flex flex-col gap-4">
-        {/* Header */}
         <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1 pt-0.5">
-            <h2 className="section-title">{entry.name}</h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-text-muted">
-              <button
-                onClick={() => setShowDetails((prev) => !prev)}
-                className={`chip chip-muted relative min-h-8 gap-1 py-0 pl-2.5 pr-2 text-[12px] font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-1.5 after:content-[''] ${
-                  showDetails ? "bg-fill-strong text-text-primary" : "text-text-secondary active:bg-fill-strong"
-                }`}
-                aria-expanded={showDetails}
-                aria-label={`Equipment: ${equipmentLabel}. ${toolsLabel}`}
-              >
-                {equipmentLabel}
-                <svg
-                  {...iconProps}
-                  strokeWidth={2}
-                  className={`h-3 w-3 text-text-muted transition-transform ${showDetails ? "rotate-180" : ""}`}
-                >
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-              </button>
-              <span className="ml-0.5">
-                {exercise.repRange[0]}-{exercise.repRange[1]} reps
-              </span>
-              {exercise.type === "compound" && (
-                <>
-                  <span aria-hidden className="text-text-dim">·</span>
-                  <span>Compound</span>
-                </>
-              )}
-              {isBwExercise && (
-                <>
-                  <span aria-hidden className="text-text-dim">·</span>
-                  <span>{bwMode ? "BW only" : "+ weight"}</span>
-                </>
-              )}
-              {showOverloadBanner && totalSets > 0 && (
-                <>
-                  <span aria-hidden className="text-text-dim">·</span>
-                  <span className={`tabular-nums ${completedCount === totalSets ? "text-accent-green" : ""}`}>
-                    {completedCount}/{totalSets}
-                  </span>
-                </>
-              )}
-            </div>
+          <div className="min-w-0 flex-1">
+            <h2 className={isHistoryEdit?"section-title":"text-[24px] font-semibold leading-tight tracking-tight"}>
+              {onBrowse ? <button className="flex min-h-11 items-center gap-2 text-left" onClick={onBrowse} aria-label={"Choose exercise, "+entry.name}>{entry.name}<span className="text-ink"><Icon name="down" size={19}/></span></button> : entry.name}
+            </h2>
+            <button onClick={()=>setShowDetails(v=>!v)} aria-expanded={showDetails}
+              aria-label={equipmentLabel+". "+toolsLabel}
+              className="flex min-h-10 flex-wrap items-center gap-2 text-[15px] text-text-secondary">
+              {equipmentLabel} <span aria-hidden>·</span> {exercise.repRange.join("–")} reps
+              {isBwExercise && (bwMode ? " · BW only" : " · Weighted")}
+            </button>
           </div>
-
           {/* Context menu */}
-          <div className="relative -mr-2 -mt-1.5 shrink-0" ref={menuRef}>
+          <div className="more relative -mr-2 shrink-0" ref={menuRef}>
             <MoreButton open={showMenu} onClick={toggleMenu} />
             {showMenu && (
               <MenuPanel up={menuUp}>
@@ -496,7 +431,7 @@ export function ExerciseCard({
                     }}
                     aria-pressed={isActive}
                     className={`chip h-9 shrink-0 px-3.5 font-medium transition-colors ${
-                      isActive ? "bg-[#f4f4f5] text-[#0b0b0c]" : "text-text-secondary active:bg-fill-strong"
+                      isActive ? "bg-highlight text-text-primary" : "text-text-secondary active:bg-fill-strong"
                     }`}
                   >
                     {/* A blue dot marks equipment switched away from the exercise's default. */}
@@ -545,151 +480,45 @@ export function ExerciseCard({
           </div>
         )}
 
-        {/* Set inputs */}
-        <div className="flex flex-col gap-1.5">
-          <div className={`grid ${gridCols} ${gridGap} items-center text-[12px] text-text-muted`}>
-            <span className="text-center">Set</span>
-            {!bwMode && <span className="text-center">kg</span>}
-            <span className="text-center">Reps</span>
-            <span className="text-center">Fail</span>
-            {showSetRemoval && <span />}
+        <div>
+          <div className={grid+" text-sm text-text-secondary"}>
+            <span>Set</span>{!bwMode && <span className="text-center">kg</span>}
+            <span className="text-center">Reps</span><span />
           </div>
-
-          {entry.sets.map((set, setIndex) => {
-            const completed = isSetComplete(set, setIndex);
-            const prevSet = previousSets?.[setIndex];
-            const prLabel = getSetPR(set, setIndex);
-            const isWorkingSet = entry.sets[setIndex].toFailure;
-            const workingNumber = entry.sets.slice(0, setIndex + 1).filter((s) => s.toFailure).length;
-            const showRoleLabel = hasWorkingSetFlags && !completed;
-            const setLabel = showRoleLabel ? (isWorkingSet ? String(workingNumber) : "W") : String(setIndex + 1);
-            const setDescription = hasWorkingSetFlags
-              ? isWorkingSet ? `working set ${workingNumber}` : "warm-up set"
-              : `set ${setIndex + 1}`;
-
-            return (
-              <div key={setIndex} className="flex flex-col">
-                <div className={`grid ${gridCols} ${gridGap} items-start`}>
-                  <button
-                    onClick={() => toggleSetComplete(setIndex)}
-                    className="-ml-3 flex h-12 w-[calc(100%+0.75rem)] items-center justify-end"
-                    aria-pressed={completed}
-                    aria-label={`Mark ${setDescription} complete`}
-                  >
-                    <span
-                      className={`flex h-8 w-8 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums transition-colors ${
-                        completedSets.has(setIndex)
-                          ? "bg-accent-green/15 text-accent-green"
-                          : `bg-fill ring-1 ring-inset ring-white/[0.08] ${
-                              completed
-                                ? "text-text-secondary"
-                                : showRoleLabel && !isWorkingSet
-                                  ? "text-text-muted"
-                                  : "text-text-primary"
-                            }`
-                      }`}
-                    >
-                      {completed ? (
-                        <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
-                          <path d="M6.5 12.5l3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      ) : (
-                        setLabel
-                      )}
-                    </span>
-                  </button>
-                  {!bwMode && (
-                    <StepperInput
-                      value={set.weight}
-                      onChange={(v) => onSetChange(exerciseIndex, setIndex, "weight", v)}
-                      step={exercise.weightIncrement}
-                      inputMode="decimal"
-                      prevHint={prevSet ? `Last ${prevSet.weight}kg` : undefined}
-                      onPrevTap={prevSet ? () => onSetChange(exerciseIndex, setIndex, "weight", prevSet.weight) : undefined}
-                    />
-                  )}
-                  <StepperInput
-                    value={set.reps}
-                    onChange={(v) => onSetChange(exerciseIndex, setIndex, "reps", v)}
-                    step={1}
-                    prevHint={prevSet ? `Last ${prevSet.reps}` : undefined}
-                    onPrevTap={prevSet ? () => onSetChange(exerciseIndex, setIndex, "reps", prevSet.reps) : undefined}
-                  />
-                  <button
-                    onClick={() => onSetChange(exerciseIndex, setIndex, "toFailure", !set.toFailure)}
-                    className={`h-12 w-full rounded-[0.875rem] text-[13px] font-semibold transition-colors ${
-                      set.toFailure
-                        ? "bg-fill-strong text-text-primary"
-                        : "bg-transparent text-text-dim ring-1 ring-inset ring-white/[0.06]"
-                    }`}
-                    aria-pressed={set.toFailure}
-                    aria-label={`Set ${setIndex + 1} to failure`}
-                  >
-                    F
-                  </button>
-                  {showSetRemoval && (
-                    <button
-                      onClick={() => onRemoveSet(exerciseIndex, setIndex)}
-                      className={`-mr-4 flex h-12 w-[calc(100%+1rem)] items-center justify-start pl-px text-text-muted transition-colors active:text-text-primary ${
-                        entry.sets.length <= 1 ? "pointer-events-none opacity-30" : ""
-                      }`}
-                      aria-label={`Remove set ${setIndex + 1}`}
-                    >
-                      <svg {...iconProps} strokeWidth={2} className="h-3.5 w-3.5">
-                        <path d="M18 6L6 18M6 6l12 12" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-                <AnimatePresence>
-                  {prLabel && (
-                    <motion.span
-                      initial={{ opacity: 0, scale: 0.8 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 600, damping: 20 }}
-                      className={`mb-1 mt-0.5 inline-block ${showSetRemoval ? "ml-9" : "ml-[2.375rem]"} self-start rounded-full bg-accent-red/12 px-2 py-0.5 text-[12px] font-medium leading-tight text-accent-red`}
-                    >
-                      {prLabel}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
+          {entry.sets.map((set,i)=>{
+            const prev = previousSets?.[i];
+            const done = isSetComplete(set);
+            const pr = getSetPR(set);
+            const role = set.toFailure ? "Work" : i===0 && entry.sets.some(s=>s.toFailure) ? "Warm-up" : "Set "+(i+1);
+            const label = entry.name+", set "+(i+1);
+            return <div key={i} className="border-b border-separator py-2">
+              <div className={grid}>
+                <button onClick={()=>onSetChange(exerciseIndex,i,"toFailure",!set.toFailure)}
+                  aria-label={"Set "+(i+1)+" to failure"} aria-pressed={set.toFailure}
+                  className="min-h-11 text-left text-sm">{role}</button>
+                {!bwMode && <StepperInput label={label+" weight in kg"} value={set.weight} onChange={v=>onSetChange(exerciseIndex,i,"weight",v)}
+                  step={exercise.weightIncrement} inputMode="decimal" />}
+                <StepperInput label={label+" reps"} value={set.reps} onChange={v=>onSetChange(exerciseIndex,i,"reps",v)} step={1}/>
+                {isHistoryEdit ?
+                  <button className="btn-icon text-accent-red" disabled={entry.sets.length<=1} onClick={()=>onRemoveSet(exerciseIndex,i)} aria-label={"Remove set "+(i+1)}><Icon name="close" size={18}/></button> :
+                  <button className="flex h-12 w-11 items-center justify-center" disabled={!set.reps} onClick={()=>toggleSetComplete(i)}
+                    aria-pressed={done} aria-label={"Mark "+label+" complete"}>
+                    <span className={"check-circle "+(done?"done":"")}>{done&&<Icon name="check" size={16}/>}</span>
+                  </button>}
               </div>
-            );
-          })}
-        </div>
-
-        {/* Actions */}
-        <div className="-mb-1.5 -mt-1 flex items-center justify-between gap-2">
-          <button
-            onClick={() => onAddSet(exerciseIndex)}
-            className="btn-tertiary -ml-3 px-3 text-[14px] active:text-text-primary"
-          >
-            <svg {...iconProps} strokeWidth={2} className="h-4 w-4">
-              <path d="M12 5v14m7-7H5" />
-            </svg>
-            Add set
-          </button>
-
-          {restButtons && restButtons.length > 0 && (
-            <div className="flex items-center gap-2">
-              {restButtons.map((btn, i) => (
-                <button
-                  key={i}
-                  onClick={btn.onClick}
-                  className="btn-secondary min-h-11 px-3.5 text-[14px] tabular-nums"
-                >
-                  <svg {...iconProps} className="h-4 w-4 text-text-secondary">
-                    <circle cx="12" cy="13" r="8" />
-                    <path d="M12 9v4l2.5 2M10 2h4" />
-                  </svg>
-                  {btn.label}
-                </button>
-              ))}
+              {prev && <button className="min-h-8 text-[13px] text-text-muted" onClick={()=>{
+                onSetChange(exerciseIndex,i,"reps",prev.reps);
+              }} aria-label={"Use last reps, "+prev.reps}>Last {prev.reps} reps</button>}
+              {prev&&!bwMode&&<button className="ml-4 min-h-8 text-[13px] text-text-muted" onClick={()=>onSetChange(exerciseIndex,i,"weight",prev.weight)}>Last {prev.weight} kg</button>}
+              {pr&&<span className="ml-2 text-xs text-ink">{pr}</span>}
+              {showSetRemoval && !isHistoryEdit && entry.sets.length>1 && <button className="ml-auto block min-h-9 text-sm text-accent-red" onClick={()=>onRemoveSet(exerciseIndex,i)}>Remove set {i+1}</button>}
             </div>
-          )}
+          })}
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <button onClick={()=>onAddSet(exerciseIndex)} className="note-link">Add set</button>
+            {restButtons?.map(btn=><button className="btn-icon gap-1" key={btn.label} onClick={btn.onClick} aria-label={btn.label}><Icon name="timer" size={19}/><span className="text-sm tabular-nums">{btn.label.replace("Rest ","")}</span></button>)}
+          </div>
         </div>
-
         {/* Remove confirm */}
         {removeConfirm && (
           <div className="border-t border-separator pt-3">

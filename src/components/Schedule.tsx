@@ -178,7 +178,7 @@ export function Schedule() {
     const leadDays = daysBetweenDateKeys(dateKey, todayDateKey);
     const isLogged = source !== "planned";
     const isNextUp = index === firstPlannedIndex;
-    const isExpanded = isNextUp || expandedDates.has(dateKey);
+    const isExpanded = expandedDates.has(dateKey);
     const isRest = day.type === "rest";
     const daysAgo = daysSinceLastSession(day.id, history);
     const stalenessText =
@@ -252,7 +252,7 @@ export function Schedule() {
               onClick={() => navigate(`/workout/${day.id}`)}
               className={`${isNextUp ? "btn-primary" : "btn-secondary"} w-full text-[15px]`}
             >
-              Start workout
+              {day.type==="lift"?"Start workout":"View activity"}
             </button>
           </div>
         )
@@ -334,43 +334,8 @@ export function Schedule() {
       </div>
     ) : null;
 
-    if (isNextUp) {
-      return (
-        <section
-          key={`${day.id}-${dateKey}`}
-          className="hero-surface rounded-[1.25rem] animate-fade-up"
-          style={{ animationDelay: `${index * 35}ms` }}
-        >
-          <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-5">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-muted">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-fill px-2 py-0.5 text-[12px] font-medium leading-tight text-text-primary">
-                  <StatusDot className="bg-accent-red" />
-                  Next up
-                </span>
-                {loggedBadge}
-                <span>
-                  {dateLabel} · {leadTimeLabel}
-                </span>
-              </div>
-              <h3 className="mt-2 text-[1.5rem] font-semibold leading-tight tracking-tight text-text-primary">
-                {day.focus}
-              </h3>
-              {statText ? <p className="mt-1 text-[13px] text-text-muted">{statText}</p> : null}
-            </div>
-            <span className="flex shrink-0 pt-0.5">
-              <DayTypeBadge type={day.type} />
-            </span>
-          </div>
-
-          {startBlock}
-          {details}
-        </section>
-      );
-    }
-
     return (
-      <div key={`${day.id}-${dateKey}`}>
+      <div key={`${day.id}-${dateKey}`} className={isNextUp?"bg-bg-card rounded-2xl":""}>
         <div className="relative flex min-h-[3.25rem] items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
@@ -380,15 +345,15 @@ export function Schedule() {
                   type="button"
                   onClick={toggleExpanded}
                   aria-expanded={isExpanded}
-                  className="text-left after:absolute after:inset-0 active:after:bg-fill focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-white/40"
+                  className="text-left after:absolute after:inset-0 active:after:bg-fill focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-marker"
                 >
-                  {day.focus}
+                  {isNextUp && <span className="text-ink">Next · </span>}{day.focus}
                 </button>
               </h3>
               {loggedBadge}
             </div>
             <p className="mt-0.5 text-[13px] text-text-muted">
-              {dateLabel} · {leadTimeLabel}
+              {leadDays<2?leadTimeLabel:dateLabel}
               {statText ? ` · ${statText}` : ""}
             </p>
           </div>
@@ -439,7 +404,7 @@ export function Schedule() {
 
         {activeWorkout ? (
           <div className="surface-card-muted flex items-start gap-2.5 rounded-[1.25rem] px-4 py-3">
-            <StatusDot className="mt-[0.45rem] bg-accent-red" />
+            <StatusDot className="mt-[0.45rem] bg-marker" />
             <p className="min-w-0 text-[13px] leading-relaxed text-text-secondary">
               <span className="font-medium text-text-primary">Workout in progress.</span>{" "}
               Finish or cancel {getSessionTitle(activeWorkout.dayName)} before starting another day from here.

@@ -20,7 +20,7 @@ interface WorkoutState {
   updateExercise: (exerciseIndex: number, exercise: ExerciseEntry) => void;
   reorderExercises: (exercises: ExerciseEntry[]) => void;
   replaceActiveWorkoutExercises: (exercises: ExerciseEntry[]) => void;
-  finishWorkout: () => boolean;
+  finishWorkout: (scope?: "checked" | "all") => boolean;
   cancelWorkout: () => void;
   expireStaleWorkout: () => void;
   addExerciseToWorkout: (exercise: ExerciseEntry) => void;
@@ -62,6 +62,18 @@ function hasWorkoutOnDate(
   );
 }
 
+// Templates include suggested numbers. Only a deliberate check records a set.
+// Sessions started in previous versions did not have a completion flag.
+function recordedExercises(entries: ExerciseEntry[], includeAll = false): ExerciseEntry[] {
+  return entries.flatMap((entry) => {
+    if (entry.skipped) return [entry];
+    const sets = entry.sets
+      .filter((set) => set.reps > 0 && (includeAll || set.completed !== false))
+      .map(({ weight, reps, toFailure, tempo }) => ({ weight, reps, toFailure, tempo }));
+    return sets.length ? [{ ...entry, sets }] : [];
+  });
+}
+
 export const useWorkoutStore = create<WorkoutState>()(
   persist(
     (set, get) => ({
@@ -100,11 +112,13 @@ export const useWorkoutStore = create<WorkoutState>()(
         set({ activeWorkout: { ...active, exercises } });
       },
 
-      finishWorkout: () => {
+      finishWorkout: (scope = "checked") => {
         const active = get().activeWorkout;
         if (!active) return false;
         const todayDateKey = formatDateKey(new Date());
         if (hasWorkoutOnDate(get().history, todayDateKey)) return false;
+        const exercises = recordedExercises(active.exercises, scope === "all");
+        if (!exercises.some((ex) => !ex.skipped)) return false;
         const entry: WorkoutEntry = {
           id: crypto.randomUUID(),
           date: new Date().toISOString(),
@@ -113,7 +127,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           dayId: active.dayId,
           dayType: "lift",
           startedAt: active.startedAt,
-          exercises: active.exercises.filter((e) => e.skipped || e.sets.some((s) => s.reps > 0)),
+          exercises,
         };
         set((state) => ({
           history: sortHistory([entry, ...state.history]),
@@ -132,7 +146,7 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (!active) return;
         const startDateKey = getIsoDateKey(active.startedAt);
         if (startDateKey >= formatDateKey(new Date())) return;
-        const exercises = active.exercises.filter((e) => e.skipped || e.sets.some((s) => s.reps > 0));
+        const exercises = recordedExercises(active.exercises);
         const hasLoggedSets = exercises.some((e) => !e.skipped);
         if (!hasLoggedSets || hasWorkoutOnDate(get().history, startDateKey)) {
           set({ activeWorkout: null });
