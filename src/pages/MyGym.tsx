@@ -44,7 +44,7 @@ function CheckMark({ on, shape = "circle" }: { on: boolean; shape?: "circle" | "
         <svg
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#0b0b0c"
+          stroke="#312a14"
           strokeWidth="3"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -89,7 +89,7 @@ function EquipmentSheet({
   return (
     <>
       <div
-        className="fixed inset-0 z-[60] bg-black/60 animate-fade-in"
+        className="fixed inset-0 z-[60] bg-black/25 animate-fade-in"
         onClick={onClose}
       />
       <div className="fixed inset-x-0 bottom-0 z-[70] animate-slide-up">
@@ -97,7 +97,7 @@ function EquipmentSheet({
           role="dialog"
           aria-modal="true"
           aria-labelledby="equipment-sheet-title"
-          className="sheet-surface mx-auto max-w-[460px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+          className="sheet-surface mx-auto max-w-[580px] rounded-t-[1.25rem] border-b-0 px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
         >
           <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-fill-strong" />
 
@@ -139,7 +139,7 @@ function EquipmentSheet({
                       aria-pressed={active}
                       className={`chip min-h-11 px-4 text-[14px] font-medium transition-colors ${
                         active
-                          ? "bg-[#f4f4f5] text-[#0b0b0c]"
+                          ? "bg-highlight text-text-primary"
                           : "text-text-secondary active:bg-fill-strong"
                       }`}
                     >

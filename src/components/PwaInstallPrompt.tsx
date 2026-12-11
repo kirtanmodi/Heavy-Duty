@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 
@@ -87,10 +87,10 @@ export function PwaInstallPrompt() {
 
   const isHiddenRoute =
     location.pathname.startsWith("/workout") || /^\/history\/.+\/edit/.test(location.pathname);
-  const isHomeRoute = location.pathname === "/";
+  const isSetupRoute = location.pathname === "/setup";
 
   const canShowPrompt =
-    isHomeRoute && !isHiddenRoute && !dismissed && !isStandalone && (Boolean(deferredPrompt) || isIos);
+    isSetupRoute && !isHiddenRoute && !dismissed && !isStandalone && (Boolean(deferredPrompt) || isIos);
 
   const dismiss = () => {
     setDismissed(true);
@@ -113,18 +113,9 @@ export function PwaInstallPrompt() {
 
   return (
     <>
-      {canShowPrompt && <div aria-hidden className="h-24 shrink-0" />}
-      <AnimatePresence>
-        {canShowPrompt ? (
-          <motion.aside
-            key="pwa-install-prompt"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ type: "spring", stiffness: 320, damping: 32 }}
-            className="pointer-events-none fixed inset-x-0 bottom-[max(5.625rem,calc(env(safe-area-inset-bottom)+5rem))] z-40 px-4"
-          >
-            <div className="pointer-events-auto mx-auto w-full max-w-[460px]">
+      {canShowPrompt ? (
+          <aside className="mx-auto -mt-20 w-full px-4 pb-28">
+            <div className="pointer-events-auto mx-auto w-full max-w-[580px]">
               <div className="glass rounded-[1.25rem] py-2 pl-3 pr-2">
                 <div className="flex items-center gap-3">
                   <img src="/pwa-icon.svg" alt="" aria-hidden className="h-10 w-10 shrink-0" />
@@ -198,9 +189,9 @@ export function PwaInstallPrompt() {
                 )}
               </div>
             </div>
-          </motion.aside>
+          </aside>
         ) : null}
-      </AnimatePresence>
+      
     </>
   );
 }

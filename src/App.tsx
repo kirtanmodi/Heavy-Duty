@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { Navigate } from "react-router-dom";
 import { BottomNav } from "./components/layout/BottomNav";
 import { PageLayout } from "./components/layout/PageLayout";
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
@@ -25,18 +25,7 @@ const Exercises = lazy(loadExercisesPage);
 const Progress = lazy(loadProgressPage);
 const MyGym = lazy(loadMyGymPage);
 
-function PageTransition({ children }: { children: ReactNode }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4 }}
-      transition={{ type: "spring", stiffness: 300, damping: 30 }}
-    >
-      {children}
-    </motion.div>
-  );
-}
+const Setup = lazy(() => import("./pages/Setup"));
 
 function SkeletonBlock({ className }: { className: string }) {
   const radius = className.includes("rounded-") ? "" : "rounded-[0.875rem]";
@@ -205,27 +194,32 @@ function RouteFallback({ pathname }: { pathname: string }) {
 
 function AppRoutes() {
   const location = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [location.pathname]);
   const renderPage = (page: ReactNode) => (
     <Suspense fallback={<RouteFallback pathname={location.pathname} />}>
-      <PageTransition>{page}</PageTransition>
+      {page}
     </Suspense>
   );
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[460px] min-w-0 flex-col">
+    <div className="mx-auto flex min-h-dvh w-full max-w-[580px] min-w-0 flex-col">
       <main className="relative min-w-0 flex-1">
-        <AnimatePresence mode="wait">
+
           <Routes location={location} key={location.pathname}>
             <Route path="/" element={renderPage(<Home />)} />
             <Route path="/workout/:dayId" element={renderPage(<Workout />)} />
             <Route path="/workout-summary" element={renderPage(<WorkoutSummary />)} />
             <Route path="/progress" element={renderPage(<Progress />)} />
+            <Route path="/setup" element={renderPage(<Setup />)} />
+            <Route path="*" element={<Navigate to="/" replace />} />
             <Route path="/exercises" element={renderPage(<Exercises />)} />
             <Route path="/my-gym" element={renderPage(<MyGym />)} />
             <Route path="/history" element={renderPage(<History />)} />
             <Route path="/history/:workoutId/edit" element={renderPage(<HistoryEdit />)} />
           </Routes>
-        </AnimatePresence>
+
       </main>
       <PwaInstallPrompt />
       <BottomNav />

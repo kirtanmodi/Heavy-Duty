@@ -23,8 +23,7 @@ function warm(loader: () => Promise<unknown>) {
 
 export function prefetchRoute(path: string) {
   if (path === "/setup") {
-    warm(exercisesPageImport);
-    warm(myGymPageImport);
+    warm(() => import("../pages/Setup"));
     return;
   }
 

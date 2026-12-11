@@ -82,7 +82,7 @@ function getWorkoutTypeLabel(workout: WorkoutEntry): string {
 }
 
 const filterChipBase = "chip h-9 shrink-0 px-3.5 font-medium transition-colors";
-const filterChipActive = "bg-[#f4f4f5] text-[#0b0b0c]";
+const filterChipActive = "bg-highlight text-text-primary";
 const filterChipIdle = "text-text-secondary active:bg-fill-strong";
 
 function filterChipClass(active: boolean): string {
@@ -408,7 +408,7 @@ export function History() {
                                 }}
                                 className={`chip chip-muted min-h-8 shrink-0 text-[12px] font-medium transition-colors ${
                                   exerciseFilter === ex.id
-                                    ? "bg-fill-strong text-text-primary ring-1 ring-inset ring-white/15"
+                                    ? "bg-fill-strong text-text-primary ring-1 ring-inset ring-black/15"
                                     : "text-text-secondary active:bg-fill-strong"
                                 }`}
                               >

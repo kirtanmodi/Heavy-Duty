@@ -1,6 +1,7 @@
 import { useRef, useCallback, useEffect } from "react";
 
 interface StepperInputProps {
+  label: string;
   value: number;
   onChange: (value: number) => void;
   step: number;
@@ -11,13 +12,11 @@ interface StepperInputProps {
   onPrevTap?: () => void;
 }
 
-// Each step button is 36px visually; an invisible ::after widens the hit area to 44px:
-// 2px outward (half of the narrowest 4px column gap, so neighbours never overlap) and
-// 6px inward over the blank edge of the value field.
 const stepButtonClass =
-  "relative flex w-9 shrink-0 items-center justify-center text-text-secondary transition-colors active:bg-fill-strong active:text-text-primary after:absolute after:inset-y-0 after:content-['']";
+  "step-button relative flex shrink-0 items-center justify-center text-ink transition-colors active:bg-fill-strong active:text-text-primary";
 
 export function StepperInput({
+  label,
   value,
   onChange,
   step,
@@ -79,7 +78,7 @@ export function StepperInput({
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="flex h-12 items-stretch rounded-[0.875rem] bg-fill transition-shadow focus-within:ring-1 focus-within:ring-white/25">
+      <div className="step-field flex h-11 items-stretch rounded-[0.65rem] bg-bg-elevated transition-shadow focus-within:ring-1 focus-within:ring-black/25">
         <button
           onClick={() => handleStep(-1)}
           onTouchStart={() => startLongPressWithRef(-1)}
@@ -88,8 +87,8 @@ export function StepperInput({
           onMouseDown={() => startLongPressWithRef(-1)}
           onMouseUp={clearTimers}
           onMouseLeave={clearTimers}
-          className={`${stepButtonClass} rounded-l-[0.875rem] after:-left-[2px] after:-right-[6px]`}
-          aria-label="Decrease"
+          className={`${stepButtonClass} rounded-l-[0.875rem]`}
+          aria-label={"Decrease "+label}
         >
           <svg
             viewBox="0 0 24 24"
@@ -103,7 +102,7 @@ export function StepperInput({
           </svg>
         </button>
         <input
-          type="number"
+          type="number" aria-label={label} step={step} min={min}
           inputMode={inputMode}
           value={value || ""}
           onChange={(e) => {
@@ -111,7 +110,7 @@ export function StepperInput({
               inputMode === "decimal"
                 ? parseFloat(e.target.value) || 0
                 : parseInt(e.target.value) || 0;
-            onChange(parsed);
+            onChange(Number.isFinite(parsed)?Math.max(min,parsed):min);
           }}
           onFocus={selectAllOnFocus}
           className={`h-full w-full min-w-0 rounded-none border-0 bg-transparent p-0 text-center font-semibold tabular-nums tracking-tight text-text-primary outline-none ${valueSizeClass}`}
@@ -125,8 +124,8 @@ export function StepperInput({
           onMouseDown={() => startLongPressWithRef(1)}
           onMouseUp={clearTimers}
           onMouseLeave={clearTimers}
-          className={`${stepButtonClass} rounded-r-[0.875rem] after:-left-[6px] after:-right-[2px]`}
-          aria-label="Increase"
+          className={`${stepButtonClass} rounded-r-[0.875rem]`}
+          aria-label={"Increase "+label}
         >
           <svg
             viewBox="0 0 24 24"

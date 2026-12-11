@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageLayout } from "../components/layout/PageLayout";
-import { getProgram, getSessionTitle } from "../data/programs";
-import { exportJSON, exportCSV, validateImport } from "../lib/export";
+import { getDefaultExerciseIds, getProgram, getSessionTitle } from "../data/programs";
+import { Icon, Sheet } from "../components/Notes";
+import { ExercisePickerModal } from "../components/ExercisePickerModal";
+import { getEffectiveExercise } from "../data/exercises";
 import { prefetchRoute } from "../lib/routePrefetch";
 import {
   getMuscleRecoveryStatus,
@@ -12,8 +14,6 @@ import {
   projectRecoveryStatuses,
 } from "../lib/recovery";
 import { getRollingDayAtOffset, getUpcomingOpenRollingDays } from "../lib/rollingSchedule";
-import { useExerciseStore } from "../store/exerciseStore";
-import { useSettingsStore } from "../store/settingsStore";
 import { useWorkoutStore } from "../store/workoutStore";
 import type { DayType, ProgramDay, WorkoutEntry } from "../types";
 import {
@@ -24,10 +24,8 @@ import {
   formatDayDate,
   formatRelativeDateShort,
   getIsoDateKey,
-  daysSinceLastSession,
 } from "../lib/dates";
 
-type HistoryPreview = { dayId: string; date: string };
 type CalendarEntryKind = "empty" | "nonLift" | "lift";
 type CalendarCell = {
   day: number;
@@ -93,52 +91,6 @@ const MANUAL_ACTIVITY = {
   rest: { dayId: "manual-rest", dayName: "Rest day" },
 } as const;
 
-type QuickOptionType = "lift" | "cardio" | "recovery" | "rest" | "open";
-
-interface QuickOption {
-  key: string;
-  label: string;
-  type: QuickOptionType;
-  dayId: string;
-}
-
-const QUICK_OPTIONS: QuickOption[] = [
-  { key: "hd-monday", label: "Push", type: "lift", dayId: "hd-monday" },
-  { key: "hd-wednesday", label: "Pull", type: "lift", dayId: "hd-wednesday" },
-  { key: "hd-friday", label: "Legs & Abs", type: "lift", dayId: "hd-friday" },
-  { key: "hd-arms", label: "Arms", type: "lift", dayId: "hd-arms" },
-  { key: "manual-cardio", label: "Cardio", type: "cardio", dayId: "manual-cardio" },
-  { key: "manual-recovery", label: "Recovery", type: "recovery", dayId: "manual-recovery" },
-  { key: "manual-rest", label: "Rest", type: "rest", dayId: "manual-rest" },
-  { key: "open", label: "Open workout", type: "open", dayId: "open" },
-];
-
-function getLastDoneMeta(day: ProgramDay, history: HistoryPreview[]) {
-  const daysSince = daysSinceLastSession(day.id, history);
-  if (daysSince === null) return { label: "Never done", tone: "quiet" as const };
-  if (daysSince === 0) return { label: "Done today", tone: "ready" as const };
-
-  const todayDateKey = formatDateKey(new Date());
-  const entry = history.find(
-    (workout) => workout.dayId === day.id && getIsoDateKey(workout.date) <= todayDateKey,
-  );
-  return {
-    label: entry ? formatRelativeDateShort(entry.date) : `${daysSince}d ago`,
-    tone: daysSince >= 4 ? "warning" as const : "muted" as const,
-  };
-}
-
-function getLastDoneText(meta: ReturnType<typeof getLastDoneMeta>) {
-  if (meta.tone === "quiet" || meta.tone === "ready") return meta.label;
-  return `Last done ${meta.label === "Yesterday" ? "yesterday" : meta.label}`;
-}
-
-function getPlannedDayMetric(day: ProgramDay) {
-  if (day.type === "lift") return `${day.exercises.length} exercises`;
-  if (day.duration) return day.duration;
-  return day.type === "rest" ? "Full rest" : day.focus;
-}
-
 function getPlannedDayActionLabel(day: ProgramDay) {
   if (day.type === "lift") return "Start workout";
   if (day.type === "cardio") return "Open cardio day";
@@ -148,7 +100,7 @@ function getPlannedDayActionLabel(day: ProgramDay) {
 
 /** Text treatment for a calendar date number. */
 function getCalendarNumberClass(cell: CalendarCell) {
-  if (cell.isToday) return "bg-text-primary font-semibold text-bg-primary";
+  if (cell.isToday) return "bg-marker font-semibold text-bg-primary";
   if (cell.dayType) return "font-medium text-text-primary";
   if (cell.isFuture || cell.suggestedType) return "text-text-secondary";
   return "text-text-muted";
@@ -165,29 +117,8 @@ function getCalendarDotClass(cell: CalendarCell) {
   if (cell.suggestedType === "lift") return "bg-accent-green/35";
   if (cell.suggestedType === "cardio") return "bg-accent-blue/40";
   if (cell.suggestedType === "recovery") return "bg-accent-blue/25";
-  if (cell.suggestedType === "rest") return "bg-white/15";
+  if (cell.suggestedType === "rest") return "bg-white/25";
   return null;
-}
-
-function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="flex min-h-6 items-center justify-between gap-3 px-1">
-      <h2 className="section-label">{children}</h2>
-      {action}
-    </div>
-  );
-}
-
-function formatElapsed(isoStart: string): string {
-  const start = new Date(isoStart).getTime();
-  const now = Date.now();
-  const mins = Math.floor((now - start) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ${mins % 60}m ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
 }
 
 export function Home() {
@@ -198,16 +129,16 @@ export function Home() {
   const deleteHistoryEntry = useWorkoutStore((s) => s.deleteHistoryEntry);
   const updateWorkoutDate = useWorkoutStore((s) => s.updateWorkoutDate);
   const program = getProgram("heavy-duty-complete")!;
-  const [dataExpanded, setDataExpanded] = useState(false);
-  const [showAlternateWorkouts, setShowAlternateWorkouts] = useState(false);
-  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [panel,setPanel]=useState<"switch"|"calendar"|"recovery"|"activity"|"plan"|"edit"|null>(null);
+  const [choice, setChoice]=useState<string>();
+  const [draft, setDraft]=useState<string[]>();
+  const [picker,setPicker]=useState<number|null>(null);
+  const close=()=>setPanel(null);
   const [selectedCalendarCell, setSelectedCalendarCell] = useState<CalendarCell | null>(null);
   const [calendarDateDraft, setCalendarDateDraft] = useState("");
   const [calendarActionError, setCalendarActionError] = useState<string | null>(null);
   const [calendarMonthOffset, setCalendarMonthOffset] = useState(0);
   const [showCalendarLegend, setShowCalendarLegend] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
   const recoveryStatuses = useMemo(() => getMuscleRecoveryStatus(history), [history]);
   const todayDateKey = formatDateKey(new Date());
   const todayEntries = useMemo(
@@ -332,76 +263,11 @@ export function Home() {
   }, [history, program.days, recoveryStatuses, todayDateKey, calendarMonthOffset]);
 
   const lastSession = history.find((workout) => getIsoDateKey(workout.date) <= todayDateKey) ?? null;
-  const suggestedMeta = suggested ? getLastDoneMeta(suggested.day, history) : null;
-  const suggestedDaysSince = suggested ? daysSinceLastSession(suggested.day.id, history) : null;
   const trainedRecovery = recoveryStatuses.filter((status) => status.status !== "never");
 
-  const handleExportJSON = () => {
-    const workoutState = useWorkoutStore.getState();
-    const exState = useExerciseStore.getState();
-    const stState = useSettingsStore.getState();
-    exportJSON({
-      history: workoutState.history,
-      activeWorkout: workoutState.activeWorkout,
-      lastCompletedWorkout: workoutState.lastCompletedWorkout,
-    }, {
-      customExercises: exState.customExercises,
-      nameOverrides: exState.nameOverrides,
-      removedIds: exState.removedIds,
-      weightMode: exState.weightMode,
-      equipmentOverride: exState.equipmentOverride,
-    }, {
-      activeProgram: stState.activeProgram,
-      restTimerSeconds: stState.restTimerSeconds,
-      autoStartTimer: stState.autoStartTimer,
-      restTimerSound: stState.restTimerSound,
-      gymEquipment: stState.gymEquipment,
-      customGymEquipment: stState.customGymEquipment,
-    });
-  };
-
-  const handleExportCSV = () => exportCSV(history);
-
-  const handleImport = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const json = JSON.parse(reader.result as string);
-        const parsed = validateImport(json);
-        if (!parsed) {
-          setImportMsg("This is not a valid backup file.");
-          return;
-        }
-        const workoutStore = useWorkoutStore.getState();
-        const exerciseStore = useExerciseStore.getState();
-        const settingsStore = useSettingsStore.getState();
-
-        workoutStore.clearAll();
-        exerciseStore.clearAll();
-        settingsStore.clearAll();
-
-        workoutStore.restoreState(parsed.backup.workout);
-        exerciseStore.restoreState(parsed.backup.exercises);
-        settingsStore.restoreState(parsed.backup.settings);
-
-        setImportMsg(
-          parsed.sourceVersion === 1
-            ? "Old backup restored. Settings it did not have are back to their defaults."
-            : "Backup restored. It replaced the data on this device.",
-        );
-      } catch {
-        setImportMsg("Could not read this file.");
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
-  };
-
-  const dateStr = new Date().toLocaleDateString("en-US", {
+  const dateStr = new Date().toLocaleDateString("en-GB", {
     weekday: "long",
-    month: "short",
+    month: "long",
     day: "numeric",
   });
   const isDoneToday = todayEntries.length > 0;
@@ -417,27 +283,18 @@ export function Home() {
         ? "bg-accent-blue"
         : "bg-accent-green";
   const lastSessionTitle = lastSession ? getSessionTitle(lastSession.day) : null;
-  const activeExerciseCount = activeWorkout
-    ? activeWorkout.exercises.filter((exercise) => !exercise.skipped).length
-    : 0;
-  const importMessageTone = importMsg?.includes("restored") ? "text-accent-green" : "text-accent-orange";
-  const filteredOptions = useMemo(
-    () => QUICK_OPTIONS.filter((opt) => !suggested || opt.dayId !== suggested.day.id),
-    [suggested],
-  );
-  const shortcutOptions = useMemo(
-    () => filteredOptions.filter((option) => option.type !== "lift"),
-    [filteredOptions],
-  );
-  const alternateLiftOptions = useMemo(
-    () => filteredOptions.filter((option) => option.type === "lift"),
-    [filteredOptions],
-  );
-  const allLiftOptions = useMemo(
-    () => QUICK_OPTIONS.filter((option) => option.type === "lift"),
-    [],
-  );
-  const visibleLiftOptions = isDoneToday ? allLiftOptions : alternateLiftOptions;
+  const day = program.days.find(d=>d.id===choice) ?? suggested?.day ?? program.days[0];
+  const focus=activeWorkout?.dayId ?? todayEntries[0]?.dayId;
+  const name=program.days.find(d=>d.id===focus)?.focus;
+  const activeList = activeWorkout?.exercises.filter(e=>!e.skipped);
+  const ids=draft ?? getDefaultExerciseIds(day.exercises,history.find(w=>w.dayId===day.id)?.exercises.map(e=>e.id),getEffectiveExercise);
+  const path = "/workout/"+(activeWorkout?.dayId ?? day.id);
+  const start = () => navigate(path, {state: draft && !activeWorkout ? {exerciseIds:ids} : null});
+  const changeDay=(id:string)=>{
+    setDraft(undefined);
+    setChoice(id);
+    close();
+  };
   const selectedCalendarLabel = selectedCalendarCell?.dateKey
     ? formatDayDate(createSessionIso(selectedCalendarCell.dateKey))
     : "";
@@ -446,12 +303,6 @@ export function Home() {
     onFocus: () => prefetchRoute(path),
     onTouchStart: () => prefetchRoute(path),
   });
-  const getOptionPrefetchPath = (option: QuickOption) => {
-    if (option.type === "lift") return `/workout/${option.dayId}`;
-    if (option.type === "open") return "/workout/open";
-    return null;
-  };
-
   useEffect(() => {
     if (activeWorkout) {
       prefetchRoute(`/workout/${activeWorkout.dayId}`);
@@ -479,21 +330,6 @@ export function Home() {
   const logManualActivity = (type: "cardio" | "recovery" | "rest", dateKey: string) => {
     const config = MANUAL_ACTIVITY[type];
     return logCardioSession(config.dayId, config.dayName, program.name, type, undefined, dateKey);
-  };
-
-  const handleOptionTap = (option: QuickOption) => {
-    if (activeWorkout) return;
-    if (option.type === "lift") {
-      navigate(`/workout/${option.dayId}`);
-    } else if (option.type === "open") {
-      navigate("/workout/open");
-    } else if (isDoneToday) {
-      return;
-    } else {
-      if (!logManualActivity(option.type, todayDateKey)) {
-        setCalendarActionError("You already logged a session on this day.");
-      }
-    }
   };
 
   const handleCalendarActivity = (type: "cardio" | "rest") => {
@@ -536,172 +372,85 @@ export function Home() {
     closeCalendarActions();
   };
 
+  const move=(i:number,step:number)=>{
+    const list=[...ids];
+    [list[i],list[i+step]]=[list[i+step],list[i]];
+    setDraft(list);
+  };
+  const logged=todayEntries[0];
+  const isLift=day.type==="lift";
+  const count=activeList?.length??ids.length;
   return (
-    <PageLayout className="flex flex-col gap-7">
-      <header className="animate-fade-up px-1 pt-2">
-        <h1 className="page-title">Today</h1>
-        <p className="mt-1 text-[13px] tabular-nums text-text-muted">{dateStr}</p>
+    <PageLayout className="note-home flex flex-col gap-7">
+      <header className="flex items-start justify-between">
+        <div><h1 className="page-title">Today</h1>
+          <p className="mt-1">{dateStr}</p>
+        </div>
+        <button className="btn-icon" aria-label="Calendar" onClick={()=>{setCalendarMonthOffset(0);setPanel("calendar")}}><Icon name="calendar" size={26}/></button>
       </header>
 
-      <section className="flex flex-col gap-5 animate-fade-up" style={{ animationDelay: "40ms" }}>
-        {activeWorkout && (
-          <button
-            onClick={() => navigate(`/workout/${activeWorkout.dayId}`)}
-            {...prefetchButtonProps(`/workout/${activeWorkout.dayId}`)}
-            className="hero-surface flex w-full flex-col gap-5 rounded-[1.25rem] p-5 text-left"
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-red opacity-60" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-accent-red" />
-                </span>
-                <span className="section-label text-text-secondary">In progress</span>
-              </div>
-              <h2 className="mt-2 text-[1.5rem] font-semibold leading-tight tracking-tight text-text-primary">
-                {getSessionTitle(activeWorkout.dayName)}
-              </h2>
-              <p className="mt-1 text-[13px] text-text-muted">
-                Started {formatElapsed(activeWorkout.startedAt)} · {activeExerciseCount}{" "}
-                {activeExerciseCount === 1 ? "exercise" : "exercises"}
-              </p>
-            </div>
-            <span className="btn-primary w-full text-[15px]">Resume workout</span>
-          </button>
-        )}
-
-        {!activeWorkout && isDoneToday && todayEntries.length > 0 && (
-          <div className="surface-card rounded-[1.25rem] p-5">
-            <div className="flex items-center gap-2">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-                className="h-4 w-4 shrink-0 text-accent-green"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M8.5 12.5l2.5 2.5 4.5-5" />
-              </svg>
-              <span className="section-label">Done for today</span>
-            </div>
-            <h2 className="mt-2 text-[1.5rem] font-semibold leading-tight tracking-tight text-text-primary">
-              {getSessionTitle(todayEntries[0].day)}
-            </h2>
-            <p className="mt-1 text-[13px] text-text-muted">Undo or move it from the calendar below.</p>
-          </div>
-        )}
-
-        {!activeWorkout && !isDoneToday && suggested && (
-          <div className="hero-surface rounded-[1.25rem] p-5">
-            <div className="flex items-center gap-2">
-              <span className="section-label">Suggested</span>
-              {suggested.day.type === "lift" && suggestedDaysSince !== null && suggestedDaysSince >= 3 && (
-                <span className="rounded-full bg-accent-orange/12 px-2 py-0.5 text-[12px] font-medium leading-tight text-accent-orange">
-                  Last done {suggestedDaysSince}d ago
-                </span>
-              )}
-            </div>
-            <h2 className="mt-2 text-[1.5rem] font-semibold leading-tight tracking-tight text-text-primary">
-              {suggested.day.focus}
-            </h2>
-            <p className="mt-1 text-[13px] text-text-muted">
-              {getPlannedDayMetric(suggested.day)}
-              {suggestedMeta && <> · {getLastDoneText(suggestedMeta)}</>}
-            </p>
-
-            {suggestedSmart?.reason && suggestedSmart.suggestion && (
-              <div className="mt-4 flex items-start gap-2.5">
-                <span className="mt-[0.45rem] h-1.5 w-1.5 shrink-0 rounded-full bg-accent-orange" aria-hidden />
-                <p className="text-[13px] leading-relaxed text-text-secondary">
-                  {suggestedSmart.reason}. {suggestedSmart.suggestion}.
-                </p>
-              </div>
-            )}
-
-            <button
-              onClick={() => navigate(`/workout/${suggested.day.id}`)}
-              {...prefetchButtonProps(`/workout/${suggested.day.id}`)}
-              className="btn-primary mt-5 w-full text-[15px]"
-            >
-              {getPlannedDayActionLabel(suggested.day)}
+      <section className="surface-card rounded-2xl p-4">
+        {activeWorkout ? <>
+          <h2 className="text-2xl font-semibold">{name??getSessionTitle(activeWorkout.dayName)}</h2>
+          <p className="mt-1 text-text-secondary">{activeList?.flatMap(e=>e.sets).filter(s=>s.completed!==false && s.reps>0).length} sets checked</p>
+          <button className="btn-primary mt-5 w-full" onClick={start} {...prefetchButtonProps(path)}>Resume workout</button>
+        </> : isDoneToday ? <>
+          <div className="flex items-center gap-2"><span className="check-circle done"><Icon name="check" size={16}/></span><h2 className="text-2xl font-semibold">{name??getSessionTitle(logged.day)}</h2></div>
+          <p className="mt-2 text-text-secondary">Next up · {suggested?.day.focus??"Schedule"}</p>
+          <button className="btn-secondary mt-5 w-full" onClick={()=>openCalendarActions(calendarDays.find(c=>c.isToday)??{day:1,dateKey:todayDateKey,isToday:true,isFuture:false,isRest:false,dayType:logged.dayType??"lift",entryKind:(logged.dayType??"lift")==="lift"?"lift":"nonLift",workout:logged,suggestedType:null})}>View log</button>
+        </> : <>
+          <div className="flex items-start justify-between">
+            <button aria-label={"Switch workout, "+day.focus} className="-mt-1 flex min-h-11 items-center gap-2 text-[26px] font-semibold tracking-tight" onClick={()=>setPanel("switch")}>
+              {day.focus}<span className="text-ink"><Icon name="down" /></span>
             </button>
+            {isLift && <button aria-label="Edit workout" className="btn-icon -mt-1 -mr-1" onClick={()=>setPanel("edit")}><Icon name="edit" size={30}/></button>}
           </div>
-        )}
-
-        {!activeWorkout && !isDoneToday && shortcutOptions.length > 0 && (
-          <div className="flex flex-col gap-2.5">
-            <SectionLabel>Quick log</SectionLabel>
-            <div className="scrollbar-hide -mx-[1.125rem] flex gap-2 overflow-x-auto px-[1.125rem]">
-              {shortcutOptions.map((option) => (
-                <button
-                  key={option.key}
-                  onClick={() => handleOptionTap(option)}
-                  {...(getOptionPrefetchPath(option) ? prefetchButtonProps(getOptionPrefetchPath(option)!) : {})}
-                  className="chip min-h-11 shrink-0 px-3.5 text-[14px] font-medium text-text-primary active:bg-fill-strong"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {!activeWorkout && visibleLiftOptions.length > 0 && (
-          <div className="list-group">
-            <button
-              type="button"
-              onClick={() => setShowAlternateWorkouts((value) => !value)}
-              aria-expanded={showAlternateWorkouts}
-              className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-            >
-              <span className="text-text-muted [&>svg]:h-[1.125rem] [&>svg]:w-[1.125rem]">{ACTIVITY_ICONS.lift}</span>
-              <span className="flex-1 text-[15px] text-text-primary">
-                {isDoneToday ? "Start a lift workout" : "Other lift days"}
-              </span>
-              <ChevronIcon
-                direction="down"
-                className={`text-text-dim transition-transform ${showAlternateWorkouts ? "rotate-180" : ""}`}
-              />
-            </button>
-
-            {showAlternateWorkouts &&
-              visibleLiftOptions.map((option) => (
-                <button
-                  key={option.key}
-                  onClick={() => handleOptionTap(option)}
-                  {...prefetchButtonProps(`/workout/${option.dayId}`)}
-                  className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left animate-fade-in active:bg-fill"
-                >
-                  <span className="w-[1.125rem] shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-[15px] text-text-primary">{option.label}</span>
-                  <ChevronIcon className="text-text-dim" />
-                </button>
-              ))}
-          </div>
-        )}
+          <p className="text-base text-text-secondary">{isLift?day.name[0]+day.name.slice(1).toLowerCase():day.duration??"Recovery day"}</p>
+          {isLift && <button className="note-line mt-4 border-t border-separator text-[17px]" onClick={()=>setPanel("plan")}>
+            {count} {count===1?"exercise":"exercises"} <Icon name="right" size={19}/>
+          </button>}
+          {!isLift && <p className="my-4 text-[15px] text-text-secondary">{day.description}</p>}
+          {day.id===suggested?.day.id && suggestedSmart?.reason && <p className="mb-3 text-sm text-accent-orange">{suggestedSmart.reason}. {suggestedSmart.suggestion}</p>}
+          <button onClick={start} {...prefetchButtonProps(path)} className="btn-primary mt-1 w-full">{getPlannedDayActionLabel(day)}</button>
+        </>}
       </section>
+      <div className="list-group">
+        {!activeWorkout && !isDoneToday && <button className="note-line" onClick={()=>setPanel("activity")}><Icon name="plus" size={24}/>Log activity<Icon name="right" size={18}/></button>}
+        <button className="note-line" onClick={()=>navigate("/progress",{state:{tab:"schedule"}})} {...prefetchButtonProps("/progress")}><Icon name="calendar"/>Schedule<Icon name="right" size={18}/></button>
+        <button className="note-line" onClick={()=>setPanel("recovery")}><Icon name="leaf" />Recovery<Icon name="right" size={18}/></button>
+      </div>
 
-      <section className="flex flex-col gap-2.5 animate-fade-up" style={{ animationDelay: "80ms" }}>
-        <SectionLabel
-          action={
-            <button
-              type="button"
-              onClick={() => navigate("/progress", { state: { tab: "schedule" } })}
-              {...prefetchButtonProps("/progress")}
-              className="btn-tertiary -my-2.5 -mr-2 gap-1 px-2 text-[13px]"
-            >
-              Schedule
-              <ChevronIcon className="h-3.5 w-3.5" />
-            </button>
-          }
-        >
-          Calendar
-        </SectionLabel>
-
+      {panel==="switch" && <Sheet title="Choose workout" onClose={close}>
+        {program.days.map(d=><button key={d.id} className="note-line" onClick={()=>changeDay(d.id)}>{d.focus}{day.id===d.id&&<Icon name="check"/>}</button>)}
+        <button className="note-line text-ink" onClick={()=>navigate("/workout/open")}><Icon name="plus"/>Open workout</button>
+      </Sheet>}
+      {panel==="activity" && <Sheet title="Log activity" onClose={close}>
+        {(["cardio","recovery","rest"] as const).map(type=><button className="note-line" key={type} onClick={()=>{logManualActivity(type,todayDateKey);close()}}>{MANUAL_ACTIVITY[type].dayName}<Icon name="plus"/></button>)}
+        <button className="note-line text-ink" onClick={()=>navigate("/workout/open")}>Open workout<Icon name="right"/></button>
+      </Sheet>}
+      {(panel==="plan"||panel==="edit") && picker===null && <Sheet title={panel==="edit"?"Edit workout":day.focus} onClose={close}>
+        {ids.map((id,i)=>{
+          const title=getEffectiveExercise(id)?.name??id;
+          return <div key={id} className="note-line">
+            {panel==="edit"?<>
+              <button aria-label={"Swap "+title} className="flex min-h-11 flex-1 items-center gap-2 text-left" onClick={()=>setPicker(i)}>{title}<span className="text-ink"><Icon name="swap" size={17}/></span></button>
+              <div className="flex shrink-0">
+                <button className="btn-icon rotate-90" disabled={!i} aria-label={"Move "+title+" up"} onClick={()=>move(i,-1)}><Icon name="left" size={18}/></button>
+                <button className="btn-icon rotate-90" disabled={i===ids.length-1} aria-label={"Move "+title+" down"} onClick={()=>move(i,1)}><Icon name="right" size={18}/></button>
+                <button className="btn-icon text-accent-red" aria-label={"Remove "+title} disabled={ids.length===1} onClick={()=>setDraft(ids.filter(x=>x!==id))}><Icon name="close" size={18}/></button>
+              </div>
+            </>:<><span className="text-text-muted">{i+1}</span>{title}</>}
+          </div>
+        })}
+        {panel==="edit"?<>
+          <button className="note-link" onClick={()=>setPicker(-1)}><Icon name="plus"/>Add exercise</button>
+          <button className="btn-secondary mt-3 w-full" onClick={close}>Done</button>
+          {draft&&<button className="note-link w-full" onClick={()=>setDraft(undefined)}>Reset to plan</button>}
+        </>:<button onClick={()=>setPanel("edit")} className="note-link w-full">Edit workout</button>}
+      </Sheet>}
+      {picker!==null && <ExercisePickerModal mode={picker<0?"add":"swap"} activeExerciseIds={ids} currentExerciseId={ids[picker]}
+        onClose={()=>setPicker(null)} onSelect={ex=>{setDraft(picker<0?[...ids,ex.id]:ids.map((id,i)=>i===picker?ex.id:id));setPicker(null)}}/>}
+      {panel==="calendar" && !selectedCalendarCell && <Sheet title="Calendar" onClose={close}>
         <div className="surface-card rounded-[1.25rem] p-4">
           <div className="-mt-1.5 flex items-center justify-between gap-3 pl-1">
             <div className="flex min-w-0 items-baseline gap-2">
@@ -803,8 +552,6 @@ export function Home() {
             </div>
           )}
         </div>
-      </section>
-
       <section className="animate-fade-up" style={{ animationDelay: "120ms" }}>
         <div className="surface-card grid grid-cols-[1fr_1fr_1.4fr] divide-x divide-separator rounded-[1.25rem] py-4">
           <div className="min-w-0 px-4">
@@ -831,26 +578,8 @@ export function Home() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-2.5 animate-fade-up" style={{ animationDelay: "160ms" }}>
-        <SectionLabel
-          action={
-            trainedRecovery.length > 0 ? (
-              <span className="flex items-center gap-3 text-[13px] text-text-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-accent-orange" />
-                  Recovering
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-accent-green" />
-                  Ready
-                </span>
-              </span>
-            ) : undefined
-          }
-        >
-          Muscle recovery
-        </SectionLabel>
-
+</Sheet>}
+      {panel==="recovery" && <Sheet title="Recovery" onClose={close}>
         {trainedRecovery.length > 0 ? (
           <div className="flex flex-wrap gap-2" aria-label={`${trainedRecovery.length} groups`}>
             {trainedRecovery.map((status) => (
@@ -899,85 +628,9 @@ export function Home() {
             )}
           </div>
         )}
-      </section>
-
-      <section className="flex flex-col gap-2.5 animate-fade-up" style={{ animationDelay: "200ms" }}>
-        <SectionLabel action={<span className="text-[13px] tabular-nums text-text-muted">{history.length} workouts on this device</span>}>
-          Data
-        </SectionLabel>
-
-        <div className="list-group">
-          <button
-            onClick={handleExportJSON}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-          >
-            <svg {...iconProps} className="h-[1.125rem] w-[1.125rem] shrink-0 text-text-muted">
-              <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" />
-            </svg>
-            <span className="flex-1 text-[15px] text-text-primary">Export backup</span>
-            <span className="text-[13px] text-text-muted">JSON</span>
-          </button>
-          <button
-            onClick={handleExportCSV}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-          >
-            <svg {...iconProps} className="h-[1.125rem] w-[1.125rem] shrink-0 text-text-muted">
-              <path d="M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9" />
-            </svg>
-            <span className="flex-1 text-[15px] text-text-primary">Export history</span>
-            <span className="text-[13px] text-text-muted">CSV</span>
-          </button>
-          <button
-            onClick={() => setDataExpanded((value) => !value)}
-            aria-expanded={dataExpanded}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-          >
-            <svg {...iconProps} className="h-[1.125rem] w-[1.125rem] shrink-0 text-text-muted">
-              <path d="M4 12a8 8 0 1 0 2.35-5.65L4 8.7M4 4v4.7h4.7" />
-            </svg>
-            <span className="flex-1 text-[15px] text-text-primary">Restore from backup</span>
-            <ChevronIcon
-              direction="down"
-              className={`text-text-dim transition-transform ${dataExpanded ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          {dataExpanded && (
-            <div className="flex flex-col gap-3 px-4 py-4 animate-fade-in">
-              <p className="text-[13px] leading-relaxed text-text-secondary">
-                Restoring a JSON backup replaces your current history, settings, and any in-progress workout on this
-                device.
-              </p>
-              <button onClick={() => fileRef.current?.click()} className="btn-danger w-full text-[15px]">
-                Choose backup file
-              </button>
-              <input ref={fileRef} type="file" accept=".json" onChange={handleImport} className="hidden" />
-              {importMsg && <p className={`text-center text-[13px] ${importMessageTone}`}>{importMsg}</p>}
-            </div>
-          )}
-        </div>
-      </section>
-
+</Sheet>}
       {selectedCalendarCell && (
-        <div
-          className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/60 px-3 pt-20 animate-fade-in"
-          onClick={closeCalendarActions}
-        >
-          <div
-            className="mx-auto w-full max-w-[28rem] pb-[calc(env(safe-area-inset-bottom)+0.75rem)] animate-slide-up"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="sheet-surface rounded-[1.25rem] p-5" role="dialog" aria-modal="true" aria-label={selectedCalendarLabel}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="section-label">
-                    {selectedCalendarCell.entryKind === "empty"
-                      ? "Empty date"
-                      : selectedCalendarCell.entryKind === "lift"
-                        ? "Lift logged"
-                        : "Activity logged"}
-                  </p>
-                  <h3 className="section-title mt-1">{selectedCalendarLabel}</h3>
+        <Sheet title={selectedCalendarLabel} onClose={closeCalendarActions}>
                   {selectedCalendarCell.workout && (
                     <div className="mt-3">
                       <p className="text-[15px] font-medium text-text-primary">
@@ -997,12 +650,6 @@ export function Home() {
                         ? "Choose an empty date to move this workout."
                         : "You can undo this log."}
                   </p>
-                </div>
-                <button onClick={closeCalendarActions} className="btn-tertiary -mr-2 -mt-2 shrink-0 px-3 text-[14px]">
-                  Close
-                </button>
-              </div>
-
               {selectedCalendarCell.entryKind === "empty" && (
                 <div className="mt-5 grid grid-cols-2 gap-2">
                   <button
@@ -1032,6 +679,7 @@ export function Home() {
 
               {selectedCalendarCell.entryKind === "lift" && (
                 <div className="mt-5 flex flex-col gap-2">
+                  <button className="btn-secondary" onClick={()=>navigate("/history/"+selectedCalendarCell.workout?.id+"/edit")}>Edit workout</button>
                   <label className="section-label" htmlFor="calendar-date-move">
                     New date
                   </label>
@@ -1061,9 +709,7 @@ export function Home() {
               {calendarActionError && (
                 <p role="alert" className="mt-3 text-[13px] text-accent-orange">{calendarActionError}</p>
               )}
-            </div>
-          </div>
-        </div>
+        </Sheet>
       )}
     </PageLayout>
   );

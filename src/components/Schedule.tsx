@@ -380,7 +380,7 @@ export function Schedule() {
                   type="button"
                   onClick={toggleExpanded}
                   aria-expanded={isExpanded}
-                  className="text-left after:absolute after:inset-0 active:after:bg-fill focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-white/40"
+                  className="text-left after:absolute after:inset-0 active:after:bg-fill focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-black/40"
                 >
                   {day.focus}
                 </button>
