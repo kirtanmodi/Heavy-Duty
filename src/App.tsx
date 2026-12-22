@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "
 import { BottomNav } from "./components/layout/BottomNav";
 import { programs } from "./data/programs";
 import { Exercises, History, HistoryEdit, MyGym, Plan, prefetchRoute, Progress, Setup, Workout, WorkoutSummary } from "./lib/routePrefetch";
+import { changeWorkout } from "./hooks/useTrainingPlan";
 import { Today } from "./pages/Today";
 import { useSettingsStore } from "./store/settingsStore";
 import { useWorkoutStore } from "./store/workoutStore";
@@ -29,7 +30,11 @@ class ErrorBoundary extends Component<{ children: ReactNode; path: string }, { f
 function WorkoutRoute() {
   const { dayId } = useParams();
   const day = programs[0].days.find((d) => d.id === dayId);
-  if (day && day.type !== "lift") return <Navigate to="/" replace state={{ choose: day.id }} />;
+  const shortcut = day && day.type !== "lift" ? day.id : undefined;
+  useEffect(() => {
+    if (shortcut) changeWorkout(shortcut);
+  }, [shortcut]);
+  if (shortcut) return <Navigate to="/" replace />;
   return <Workout />;
 }
 
@@ -40,6 +45,7 @@ function AppRoutes() {
   }, [pathname]);
   return (
     <>
+      <BottomNav />
       <main className="column">
         <ErrorBoundary path={pathname}>
           <Suspense fallback={<div className="min-h-dvh" aria-busy="true" />}>
@@ -59,7 +65,6 @@ function AppRoutes() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      <BottomNav />
     </>
   );
 }
@@ -87,7 +92,7 @@ function useTheme() {
     const apply = () => {
       const dark = theme === "dark" || (theme === "auto" && system.matches);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#101418" : "#e6e9eb");
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0e1011" : "#f5f6f7");
     };
     apply();
     system.addEventListener("change", apply);

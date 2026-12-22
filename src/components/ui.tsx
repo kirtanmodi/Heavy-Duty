@@ -2,10 +2,19 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 const paths = {
-  today: "M12 3v3M12 18v3M3 12h3M18 12h3M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z",
-  plan: "M4 6h16M4 12h11M4 18h7M18.5 14.5v7M15 18h7",
+  today: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
+  arrow: "M3 12h17m-6-6 6 6-6 6",
+  gear: "M9.5 2.4h5l.6 2.5 2 .9 2.2-1.1 2.5 4.2-2 1.8v2.6l2 1.8-2.5 4.2-2.2-1.1-2 .9-.6 2.5h-5l-.6-2.5-2-.9-2.2 1.1-2.5-4.2 2-1.8v-2.6l-2-1.8 2.5-4.2 2.2 1.1 2-.9zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0",
+  expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  layers: "m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4",
+  bolt: "M14 2 4 14h7l-1 8 10-12h-7z",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.4",
+  trophy: "M6 3h12v5q0 8-6 8T6 8zM12 16v5m-4 0h8m2-16h4q0 7-5 7M6 5H2q0 7 5 7",
+  sun: "M12 3v3M12 18v3M3 12h3M18 12h3M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z",
+  plan: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M8 3v4M16 3v4M8 15h3m3 0h2",
   progress: "M3 19h18M5 15l5-5 4 3 6-8",
-  history: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4",
+  history: "M3 5v5h5M3.5 10a9 9 0 1 1 .5 6M12 7v5l3 2",
   setup: "M4 7h9M17 7h3M4 17h3M11 17h9M13 4.5v5h4v-5zM7 14.5v5h4v-5z",
   plus: "M12 5v14M5 12h14",
   minus: "M5 12h14",
@@ -36,14 +45,14 @@ export type IconName = keyof typeof paths;
 
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" className="shrink-0">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
       <path d={paths[name]} />
     </svg>
   );
 }
 
-export function Page({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
-  return <div className={bare ? "page bare" : "page"}>{children}</div>;
+export function Page({ children, bare = false, className = "" }: { children: ReactNode; bare?: boolean; className?: string }) {
+  return <div className={`page ${bare ? "bare" : ""} ${className}`}>{children}</div>;
 }
 
 /** Top line of a page that sits below another page */
@@ -76,7 +85,7 @@ export function Sheet({ title, children, onClose, full = false, action }: { titl
       onClick={(e) => {
         if (e.target !== e.currentTarget) return;
         const box = e.currentTarget.getBoundingClientRect();
-        if (e.clientY < box.top || e.clientX < box.left || e.clientX > box.right) onClose();
+        if (e.clientY > box.bottom || e.clientY < box.top || e.clientX < box.left || e.clientX > box.right) onClose();
       }}
     >
       <header className="-mb-1 flex items-center justify-between gap-3">

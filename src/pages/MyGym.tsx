@@ -20,17 +20,18 @@ export function MyGym() {
   const isCustom = (id: string) => customGymEquipment.some((c) => c.id === id);
 
   return (
-    <Page>
-      <SubHeader to="/setup" back="Setup" title="My gym" action={<button className="icon-btn -mr-2.5" aria-label="Add equipment" onClick={() => setEditing("new")}><Icon name="plus" size={26} /></button>} />
-      <p className="-mt-7 text-ink-2">{items.filter((e) => gymEquipment[e.id]).length} of {items.length} turned on. The plan only suggests new exercises you can do here.</p>
-      <input type="search" className="field -mt-3" placeholder="Search equipment" aria-label="Search equipment" value={search} onChange={(e) => setSearch(e.target.value)} />
+    <Page className="dashboard directory">
+      <SubHeader to="/setup" back="Setup" title="My gym" action={<button className="btn small" aria-label="Add equipment" onClick={() => setEditing("new")}><Icon name="plus" size={18} />Add</button>} />
+      <p className="text-ink-2">{items.filter((e) => gymEquipment[e.id]).length} of {items.length} available. Suggestions prioritize this equipment. You can still repeat past exercises.</p>
+      <input type="search" className="field" placeholder="Search equipment" aria-label="Search equipment" value={search} onChange={(e) => setSearch(e.target.value)} />
 
+      <div className="catalog">
       {categories.map(([value, label]) => {
         const list = shown.filter((e) => e.category === value && !isCustom(e.id));
         if (!list.length) return null;
         const allOn = list.every((e) => gymEquipment[e.id]);
         return (
-          <section key={value}>
+          <section className="panel" key={value}>
             <div className="between"><h2 className="h2">{label}</h2>
               <button className="link" onClick={() => bulkSetGymEquipmentAvailability(list.map((e) => e.id), !allOn)}>{allOn ? "Turn all off" : "Turn all on"}</button></div>
             <div className="rows">{list.map((e) => <SwitchRow key={e.id} label={e.label} checked={!!gymEquipment[e.id]} onChange={(on) => setGymEquipmentAvailability(e.id, on)} />)}</div>
@@ -39,7 +40,7 @@ export function MyGym() {
       })}
 
       {customGymEquipment.length > 0 && (
-        <section>
+        <section className="panel">
           <div className="between"><h2 className="h2">Added by you</h2>
             <button className="link" onClick={() => setSelected(selected ? null : [])}>{selected ? "Cancel" : "Select"}</button></div>
           <div className="rows">
@@ -58,6 +59,7 @@ export function MyGym() {
           {selected && <button className="btn danger mt-3 w-full" disabled={!selected.length} onClick={() => { bulkRemoveCustomGymEquipment(selected); setSelected(null); }}>Remove {selected.length || ""} selected</button>}
         </section>
       )}
+      </div>
       {!shown.length && <p className="text-ink-2">Nothing matches. <button className="font-semibold text-ink underline underline-offset-4" onClick={() => setEditing("new")}>Add it to your gym</button></p>}
       <button className="link plain self-start" onClick={() => setResetting(true)}><Icon name="restore" size={18} />Go back to the default list</button>
 

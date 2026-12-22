@@ -3,6 +3,7 @@ import { exerciseGroups, getEffectiveExercises } from "../data/exercises";
 import { useCoach } from "../hooks/useCoach";
 import { mainMuscle, muscleLabel } from "../lib/coach";
 import { describeExercise } from "../lib/labels";
+import { useWorkoutStore } from "../store/workoutStore";
 import type { Exercise } from "../types";
 import { NewExercise } from "./NewExercise";
 import { Icon, Sheet } from "./ui";
@@ -24,7 +25,8 @@ export function ExercisePicker({ title, exclude, similarTo, onPick, onClose }: E
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState<string | null>(similarTo ? groupOf(similarTo) ?? null : null);
   const [creating, setCreating] = useState(false);
-  const suggestions = useMemo(() => (similarTo ? [] : coach.suggest(exclude, 3)), [coach, exclude, similarTo]);
+  const entries = useWorkoutStore((s) => s.activeWorkout?.exercises);
+  const suggestions = useMemo(() => (similarTo ? [] : coach.suggest(exclude, 3, entries)), [coach, exclude, similarTo, entries]);
 
   const query = search.trim().toLowerCase();
   const muscle = similarTo?.primaryMuscles[0];

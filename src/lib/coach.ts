@@ -60,9 +60,9 @@ const muscleToCoach: Record<MuscleGroup, MuscleId> = {
 };
 
 export const goals: Record<TrainingGoal, { label: string; factor: number; maxSetsPerExercise: number; sessionCap: number; note: string }> = {
-  steady: { label: "Steady", factor: 0.6, maxSetsPerExercise: 2, sessionCap: 12, note: "About 4-5 sets a muscle each week. Short sessions that keep you growing slowly." },
-  growth: { label: "Growth", factor: 1, maxSetsPerExercise: 3, sessionCap: 16, note: "About 6-8 sets a muscle each week. The best return for your time." },
-  high: { label: "High", factor: 1.4, maxSetsPerExercise: 4, sessionCap: 22, note: "About 9-11 sets a muscle each week. A little more growth for a lot more work." },
+  steady: { label: "Steady", factor: 0.6, maxSetsPerExercise: 2, sessionCap: 12, note: "About 4-5 sets a muscle each week. Lower volume for shorter sessions." },
+  growth: { label: "Growth", factor: 1, maxSetsPerExercise: 3, sessionCap: 16, note: "About 6-8 sets a muscle each week. Build up gradually as you train." },
+  high: { label: "High", factor: 1.4, maxSetsPerExercise: 4, sessionCap: 22, note: "About 9-11 sets a muscle each week. For experienced lifters who recover well." },
 };
 
 export const WEEKLY_CARDIO_MINUTES = 150;
@@ -236,6 +236,7 @@ export function agoLabel(days: number): string {
 
 /** Minutes for a session: lifting plus rest, warm-ups, and moving between stations. */
 function estimateMinutes(items: { exercise: Exercise; sets: number; warmUp: boolean }[]): number {
+  if (!items.length) return 0;
   let minutes = 0;
   for (const { exercise, sets, warmUp } of items) {
     minutes += 1.5 + (warmUp ? 1.5 : 0) + sets * (0.7 + Math.max(60, exercise.restSeconds) / 60);
@@ -249,7 +250,40 @@ export function createCoach(input: CoachInput) {
   const resolveLogged = input.resolveLogged ?? resolve;
   const available = input.isAvailable ?? (() => true);
   const liftDays = days.filter((d) => d.type === "lift");
-  const past = history.filter((w) => getIsoDateKey(w.date) <= todayKey);
+  // A template name alone should not put that split on cooldown. Treat a
+  // clearly focused free workout like the matching split for ranking only.
+  // Mixed sessions still contribute every set to recovery and weekly volume.
+  const anchors = liftDays.map((day) => {
+    const muscles = day.exercises.flatMap((id) => {
+      const e = resolveLogged(id);
+      return e ? [mainMuscle(e)] : [];
+    });
+    const repeated = muscles.filter((id, i) => muscles.indexOf(id) !== i);
+    return { dayId: day.id, focus: [...new Set(repeated)] };
+  });
+  function rankingDay(dayId: string, work: { id: string; skipped?: boolean; hardSets: number }[]): string {
+    const direct: SetMap = {};
+    let total = 0;
+    for (const item of work) {
+      if (item.skipped || !item.hardSets) continue;
+      const exercise = resolveLogged(item.id);
+      if (!exercise) continue;
+      const id = mainMuscle(exercise);
+      direct[id] = (direct[id] ?? 0) + item.hardSets;
+      total += item.hardSets;
+    }
+    if (!total) return dayId;
+    const usual = anchors.find((a) => a.dayId === dayId);
+    if (usual && (!usual.focus.length || usual.focus.some((m) => direct[m]))) return dayId;
+    const match = anchors.find(({ focus }) => focus.length && focus.every((m) => (direct[m] ?? 0) >= 2)
+      && focus.reduce((n, m) => n + (direct[m] ?? 0), 0) >= Math.max(4, total * 0.6));
+    return match?.dayId ?? "open";
+  }
+
+  const calendar = new Map<string, WorkoutEntry>();
+  const recentByDay = new Map<string, string[][]>();
+  const lifts: WorkoutEntry[] = [];
+  const offsets = new Map<WorkoutEntry, number>();
 
   // --- What really happened -------------------------------------------------
   const logs: DayLog[] = [];
@@ -257,22 +291,36 @@ export function createCoach(input: CoachInput) {
   const lastSession: Partial<Record<string, number>> = {};
   const lastExerciseFor: Partial<Record<MuscleId, string>> = {};
   let liftSessions = 0;
-  for (const entry of past) {
-    const offset = -daysBetweenDateKeys(todayKey, getIsoDateKey(entry.date));
-    lastSession[entry.dayId] ??= offset;
+  // History is newest first. Index dates and recent choices once, even when
+  // the user previews several variations of the week.
+  for (const entry of history) {
+    const date = getIsoDateKey(entry.date);
+    if (date >= todayKey) calendar.set(date, entry);
+    if (date > todayKey) continue;
+    const offset = -daysBetweenDateKeys(todayKey, date);
     const type = entry.dayType ?? "lift";
     const work = type === "lift" ? hardSetsOf(entry) : [];
+    const dayId = type === "lift" ? rankingDay(entry.dayId, work) : entry.dayId;
+    lastSession[dayId] ??= offset;
     const sets = sessionSets(work, resolveLogged);
     const trained = trainedMuscles(work, sets, resolveLogged);
     if (type === "lift") {
       liftSessions++;
+      lifts.push(entry);
+      offsets.set(entry, offset);
+      const recent = recentByDay.get(entry.dayId) ?? [];
+      if (recent.length < 4) {
+        const ids = work.filter((e) => !e.skipped && e.hardSets).map((e) => e.id);
+        if (ids.length) recent.push(ids);
+        recentByDay.set(entry.dayId, recent);
+      }
       for (const id of trained) lastTrained[id] ??= offset;
       for (const e of entry.exercises) {
         const exercise = e.skipped ? undefined : resolve(e.id);
         if (exercise) lastExerciseFor[mainMuscle(exercise)] ??= exercise.id;
       }
     }
-    if (offset > -LOOKBACK_DAYS) logs.push({ offset, type, dayId: entry.dayId, sets, trained, cardio: getCardioMinutes(entry) });
+    if (offset > -LOOKBACK_DAYS) logs.push({ offset, type, dayId, sets, trained, cardio: getCardioMinutes(entry) });
   }
 
   // --- Weekly targets ---------------------------------------------------------
@@ -329,9 +377,8 @@ export function createCoach(input: CoachInput) {
   const today = statusAt(0, logs);
 
   // --- Exercises for a day --------------------------------------------------
-  const sessionsFor = (dayId: string) => past.filter((w) => w.dayId === dayId).slice(0, 4).map((w) => w.exercises.map((e) => e.id));
   const baseIds = new Map(liftDays.map((day) => {
-    const sessions = sessionsFor(day.id);
+    const sessions = recentByDay.get(day.id) ?? [];
     const known = new Set(sessions.flat());
     const ids = getDefaultExerciseIds(day.exercises, sessions, resolve);
     // First time only: swap what your gym does not have. Anything you did before stays.
@@ -432,12 +479,12 @@ export function createCoach(input: CoachInput) {
 
   const pickFor = (muscle: MuscleId, exclude: string[], type?: Exercise["type"]): Exercise | undefined => {
     const familiar = lastExerciseFor[muscle] ? resolve(lastExerciseFor[muscle]!) : undefined;
-    if (familiar && !exclude.includes(familiar.id) && (!type || familiar.type === type)) return familiar;
+    if (familiar && available(familiar.id) && !exclude.includes(familiar.id) && (!type || familiar.type === type)) return familiar;
     const programIds = days.flatMap((d) => d.exercises);
     const pool = catalog
       .filter((e) => !exclude.includes(e.id) && mainMuscle(e) === muscle)
       .sort((a, b) => Number(programIds.includes(b.id)) - Number(programIds.includes(a.id)));
-    return pool.find((e) => available(e.id) && (!type || e.type === type)) ?? pool.find((e) => available(e.id)) ?? pool[0];
+    return pool.find((e) => available(e.id) && (!type || e.type === type)) ?? pool.find((e) => available(e.id));
   };
 
   const buildAt = (day: ProgramDay, at: number, all: DayLog[], mode: SessionMode, status = statusAt(at, all), wanted: string[] = []): PlannedSession => {
@@ -482,7 +529,7 @@ export function createCoach(input: CoachInput) {
           .map((m) => status.get(m.id)!)
           .filter((s) => s.heat <= 0.08 && (s.daysSince ?? 99) >= COLD_AFTER_DAYS + 1 && !waitsForItsDay(s.id) && !picks.some((p) => mainMuscle(p.exercise) === s.id))
           .sort((a, b) => (b.daysSince ?? 99) - (a.daysSince ?? 99))
-          .slice(0, Math.max(0, Math.min(2, 7 - picks.length)));
+          .slice(0, Math.max(0, Math.min(2, Math.floor(goal.sessionCap / 2) - picks.length, 7 - picks.length)));
         for (const s of missed) {
           const exercise = pickFor(s.id, picks.map((p) => p.exercise.id));
           if (exercise) picks.push({ exercise, sets: 2, note: `Added. ${s.label} ${areOrIs([s.id])} overdue` });
@@ -511,6 +558,8 @@ export function createCoach(input: CoachInput) {
     const main = Object.keys(dayMuscles.get(rank.day.id)!).slice(0, 2) as MuscleId[];
     const names = capital(formatList(main.map(lower)));
     const verb = areOrIs(main);
+    if (!main.length) return "Choose exercises for this day in an open workout.";
+    if (!liftSessions && rank.daysSince === null && !status.get(main[0])!.daysSince) return "Start with a weight you can control. Your next session will use the reps and weight you log.";
     const since = status.get(main[0])!.daysSince;
     const lead = since === null
       ? `${names} ${verb} next. Nothing logged for ${main.length > 1 ? "them" : "it"} yet.`
@@ -552,11 +601,11 @@ export function createCoach(input: CoachInput) {
       if (r) return r;
     }
     const pause = streak >= 2 ? `${streak === 2 ? "Two" : streak} lift days in a row, so ${at === 0 ? "today" : "this day"} is lighter.`
-      : liftsThisWeek >= input.liftDaysPerWeek ? `You have ${liftsThisWeek} lift days in the last 6. That is enough.`
+      : liftsThisWeek >= input.liftDaysPerWeek ? `You reached your goal of ${input.liftDaysPerWeek} lift days this week.`
       : best && best.readiness < 0.55 ? `${capital(formatList(best.recovering.slice(0, 3).map(lower)))} ${areOrIs(best.recovering)} still recovering.`
       : null;
     if (!best || pause) {
-      if (cardio >= WEEKLY_CARDIO_MINUTES && restDay) return rest(`${pause} Your cardio for the week is done.`)!;
+      if (cardio >= WEEKLY_CARDIO_MINUTES && restDay) return rest(`${pause ?? ""} You logged ${cardio} active minutes this week.`.trim())!;
       // Hard intervals stay away from leg day on both sides.
       const legsHot = (status.get("quads")?.heat ?? 0) > 0.4;
       const nextIsLegs = best && (dayMuscles.get(best.day.id)!.quads ?? 0) > 0;
@@ -572,19 +621,19 @@ export function createCoach(input: CoachInput) {
   type Decision = ReturnType<typeof decideAt>;
 
   /** `first` replaces what the coach would pick for today, to show what a choice does to the week. */
-  const planWeek = (first?: Decision, count = 7): PlannedDay[] => {
+  const planWeek = (first?: Decision, firstMinutes?: number): PlannedDay[] => {
     const all = [...logs];
     const result: PlannedDay[] = [];
-    for (let offset = 0; offset < count; offset++) {
+    for (let offset = 0; offset < 7; offset++) {
       const dateKey = addDaysToDateKey(todayKey, offset);
-      const logged = history.find((w) => getIsoDateKey(w.date) === dateKey);
+      const logged = calendar.get(dateKey);
       if (logged) {
         const type = logged.dayType ?? "lift";
         const day = days.find((d) => d.id === logged.dayId) ?? { id: logged.dayId, name: logged.day, type, dayOfWeek: 0, focus: logged.day, exercises: [] };
         if (offset > 0) {
           const work = hardSetsOf(logged);
           const sets = sessionSets(work, resolveLogged);
-          all.push({ offset, type, dayId: logged.dayId, sets, trained: trainedMuscles(work, sets, resolveLogged), cardio: getCardioMinutes(logged) });
+          all.push({ offset, type, dayId: type === "lift" ? rankingDay(logged.dayId, work) : logged.dayId, sets, trained: trainedMuscles(work, sets, resolveLogged), cardio: getCardioMinutes(logged) });
         }
         result.push({ offset, dateKey, type, day, title: logged.activityName ?? day.focus, reason: "", logged });
         continue;
@@ -594,8 +643,8 @@ export function createCoach(input: CoachInput) {
       const work = decided.session?.exercises.map((e) => ({ id: e.id, hardSets: e.sets })) ?? [];
       const sets = sessionSets(work, resolve);
       all.push({
-        offset, type: decided.type, dayId: decided.day.id, sets, trained: trainedMuscles(work, sets, resolve),
-        cardio: decided.type === "cardio" ? DEFAULT_CARDIO_MINUTES : 0,
+        offset, type: decided.type, dayId: decided.type === "lift" ? rankingDay(decided.day.id, work) : decided.day.id, sets, trained: trainedMuscles(work, sets, resolve),
+        cardio: decided.type === "cardio" ? (offset === 0 ? firstMinutes : undefined) ?? (decided.day.id === "hd-intervals" ? 20 : DEFAULT_CARDIO_MINUTES) : 0,
       });
     }
     return result;
@@ -606,16 +655,19 @@ export function createCoach(input: CoachInput) {
   // --- Extra signals ----------------------------------------------------------
   /** A nudge towards the easy version: time off, or most lifts going down at once. */
   const easySignal = (): string | null => {
-    const lifts = past.filter((w) => (w.dayType ?? "lift") === "lift");
     if (lifts.length < 4) return null;
-    const off = daysBetweenDateKeys(todayKey, getIsoDateKey(lifts[0].date));
+    const off = -offsets.get(lifts[0])!;
     if (off >= 10) return `You have been away for ${off} days. Start with the easy version.`;
     let down = 0;
     let compared = 0;
-    for (const w of lifts.filter((l) => daysBetweenDateKeys(todayKey, getIsoDateKey(l.date)) <= 8)) {
+    for (const [index, w] of lifts.entries()) {
+      if (offsets.get(w)! < -8) break;
       for (const e of w.exercises) {
         const best = (sets: typeof e.sets) => Math.max(0, ...sets.filter((s) => s.reps > 0).map((s) => (s.weight || 1) * (1 + s.reps / 30)));
-        const before = lifts.slice(lifts.indexOf(w) + 1).flatMap((l) => l.exercises.filter((x) => x.id === e.id && !x.skipped))[0];
+        let before;
+        for (let i = index + 1; i < lifts.length && !before; i++) {
+          before = lifts[i].exercises.find((x) => x.id === e.id && !x.skipped);
+        }
         if (e.skipped || !before || !best(before.sets) || !best(e.sets)) continue;
         compared++;
         if (best(e.sets) < best(before.sets) * 0.96) down++;
@@ -624,19 +676,94 @@ export function createCoach(input: CoachInput) {
     return compared >= 6 && down / compared >= 0.5 ? `${down} of your last ${compared} lifts went down. An easy session can help you recover.` : null;
   };
 
+  type Pick = { exercise: Exercise; sets: number; note?: string };
+
+  /** Rebuild warm-ups, duration and muscle coverage after a swap or time change.
+   * Preserve exercise order. Protect one movement per muscle before duplicates. */
+  function customize(base: PlannedSession, swaps: Record<string, string>, limit?: number): PlannedSession {
+    const picks: Pick[] = [];
+    for (const item of base.exercises) {
+      const exercise = (swaps[item.id] && resolve(swaps[item.id])) || resolve(item.id);
+      if (!exercise || picks.some((p) => p.exercise.id === exercise.id)) continue;
+      const changed = exercise.id !== item.id;
+      picks.push({ exercise, sets: changed ? Math.min(2, item.sets) : item.sets,
+        note: changed ? `In place of ${item.name}` : item.note });
+    }
+    const make = (items: Pick[]) => {
+      const changedFocus = Object.keys(swaps).length && rankingDay(base.dayId, items.map((p) => ({ id: p.exercise.id, hardSets: p.sets }))) !== base.dayId;
+      return changedFocus ? finish("open", "Custom workout", "Custom workout", base.mode, items, base.leftOut)
+        : finish(base.dayId, base.name, base.title, base.mode, items, base.leftOut);
+    };
+    const complete = make(picks);
+    if (!limit || complete.minutes <= limit) return complete;
+    const chosen: Pick[] = [];
+    const remaining = [...picks];
+    const inOrder = () => picks.filter((p) => chosen.includes(p));
+    const rank = (p: Pick) => {
+      const id = mainMuscle(p.exercise);
+      const s = today.get(id)!;
+      const duplicate = chosen.some((c) => mainMuscle(c.exercise) === id);
+      return (duplicate ? -4 : 0) + (p.exercise.type === "compound" ? 1 : 0)
+        + (s.target ? Math.max(0, 1 - s.weekSets / s.target) : 0) - s.heat * 2;
+    };
+    while (remaining.length) {
+      remaining.sort((a, b) => rank(b) - rank(a));
+      const candidate = remaining.shift()!;
+      chosen.push(candidate);
+      if (make(inOrder()).minutes > limit) {
+        candidate.sets = Math.min(2, candidate.sets);
+        if (candidate.note?.startsWith("One more set")) candidate.note = undefined;
+        if (make(inOrder()).minutes > limit) chosen.pop();
+      }
+    }
+    if (!chosen.length && picks.length) chosen.push({ ...picks[0], sets: 1, note: undefined });
+    return make(chosen.length === 1 ? chosen : inOrder());
+  }
+
+  /** Repeat the actual movements, never copy the recorded weights or checkmarks. */
+  function repeat(entry: WorkoutEntry, mode: SessionMode): PlannedSession {
+    const items: Pick[] = [];
+    const leftOut: PlannedSession["leftOut"] = [];
+    let room = goal.sessionCap;
+    for (const e of entry.exercises) {
+      if (e.skipped || !countHardSets(e.sets)) continue;
+      const exercise = resolve(e.id);
+      if (!exercise || !room || (mode === "short" && items.length >= 4)) {
+        leftOut.push({ id: e.id, name: e.name, reason: !exercise ? "Removed from your library" : "Outside this session limit" });
+        continue;
+      }
+      const sets = Math.min(room, countHardSets(e.sets), mode === "full" ? goal.maxSetsPerExercise : 2);
+      items.push({ exercise, sets });
+      room -= sets;
+    }
+    const title = days.find((d) => d.id === entry.dayId)?.focus ?? entry.day;
+    return finish("open", title, title, mode, items, leftOut);
+  }
+
   return {
+    inProgress: (active: { dayId: string; dayName: string; mode?: SessionMode; exercises: WorkoutEntry["exercises"] }) => {
+      const items = active.exercises.flatMap((e) => {
+        const exercise = !e.skipped && resolveLogged(e.id);
+        const sets = e.sets.filter((s) => s.toFailure && s.reps > 0).length;
+        return exercise && sets ? [{ exercise, sets }] : [];
+      });
+      const title = days.find((d) => d.id === active.dayId)?.focus ?? active.dayName;
+      return finish(active.dayId, active.dayName, title, active.mode ?? "full", items, []);
+    },
+    customize,
+    repeat,
     /** Every tracked muscle, today */
     muscles: [...today.values()],
     muscle: (id: MuscleId) => today.get(id)!,
     hasHistory: liftSessions > 0,
     week: () => (week ??= planWeek()),
     /** The same week if you do this today instead */
-    weekWith: (choice: PlannedSession | ProgramDay): PlannedDay[] => {
+    weekWith: (choice: PlannedSession | ProgramDay, minutes?: number): PlannedDay[] => {
       if ("mode" in choice) {
         const day = days.find((d) => d.id === choice.dayId) ?? { id: choice.dayId, name: choice.name, type: "lift", dayOfWeek: 0, focus: choice.title, exercises: [] };
         return planWeek({ type: "lift", day, title: choice.title, reason: "", session: choice });
       }
-      return planWeek({ type: choice.type, day: choice, title: choice.focus, reason: "" });
+      return planWeek({ type: choice.type, day: choice, title: choice.focus, reason: "" }, minutes);
     },
     rank: () => rankAt(0, logs, today),
     /** `wanted` exercises stay in even when their muscle is still recovering */
@@ -645,29 +772,38 @@ export function createCoach(input: CoachInput) {
       return day ? buildAt(day, 0, logs, mode, today, wanted) : null;
     },
     /** A session for muscles picked by hand, two exercises each when there is room. */
-    buildFor: (ids: MuscleId[]): PlannedSession => {
+    buildFor: (ids: MuscleId[], mode: SessionMode = "full"): PlannedSession => {
       const picks: { exercise: Exercise; sets: number }[] = [];
-      const perMuscle = ids.length <= 3 ? 2 : 1;
+      const perMuscle = ids.length <= 3 && mode !== "short" ? 2 : 1;
+      const maxMoves = Math.min(mode === "short" ? 4 : 7, Math.floor(goal.sessionCap / 2));
       for (let round = 0; round < perMuscle; round++) {
         for (const id of ids) {
           const taken = picks.map((p) => p.exercise.id);
           const hasCompound = picks.some((p) => mainMuscle(p.exercise) === id && p.exercise.type === "compound");
           const exercise = pickFor(id, taken, round === 0 ? undefined : hasCompound ? "isolation" : "compound");
-          if (exercise && picks.length < 7) picks.push({ exercise, sets: 2 });
+          if (exercise && picks.length < maxMoves) picks.push({ exercise, sets: 2 });
         }
       }
       picks.sort((a, b) => Number(b.exercise.type === "compound") - Number(a.exercise.type === "compound"));
-      fillGaps(picks, today);
-      const title = formatList(ids.map((id, i) => (i ? lower(id) : muscleLabel(id))));
-      return finish("open", title || "Open workout", title || "Open workout", "full", picks, []);
+      if (mode === "full") fillGaps(picks, today);
+      const covered = ids.filter((id) => picks.some((p) => mainMuscle(p.exercise) === id));
+      const title = formatList(covered.map((id, i) => (i ? lower(id) : muscleLabel(id)))) || "Open workout";
+      const leftOut = ids.filter((id) => !covered.includes(id)).map((id) => ({
+        id, name: muscleLabel(id), reason: picks.length >= maxMoves ? "Outside the session limit" : "No exercise available. Check My gym.",
+      }));
+      return finish("open", title, title, mode, picks, leftOut);
     },
     /** What to add next, given what this session already has. */
-    suggest: (sessionIds: string[], count = 3): { exercise: Exercise; reason: string }[] => {
-      const inSession = sessionSets(sessionIds.map((id) => ({ id, hardSets: 2 })), resolve);
+    suggest: (sessionIds: string[], count = 3, entries?: WorkoutEntry["exercises"]): { exercise: Exercise; reason: string }[] => {
+      const work: { id: string; skipped?: boolean; hardSets: number }[] = entries
+        ? entries.map((e) => ({ id: e.id, skipped: e.skipped, hardSets: e.sets.filter((s) => s.toFailure && s.reps > 0).length }))
+        : sessionIds.map((id) => ({ id, hardSets: 2 }));
+      const inSession = sessionSets(work, resolve);
+      if (work.reduce((sum, e) => sum + (e.skipped ? 0 : e.hardSets), 0) + 2 > goal.sessionCap) return [];
       const taken = [...sessionIds];
       const result: { exercise: Exercise; reason: string }[] = [];
       const ranked = [...today.values()]
-        .filter((s) => s.target > 0 && s.heat <= 0.3 && !muscleById.get(s.id)!.support)
+        .filter((s) => s.target > s.weekSets + (inSession[s.id] ?? 0) && s.heat <= 0.3 && !muscleById.get(s.id)!.support)
         .map((s) => ({ s, gap: (s.target - s.weekSets - (inSession[s.id] ?? 0)) / s.target + Math.min(1, (s.daysSince ?? 10) / 14) - ((inSession[s.id] ?? 0) >= 4 ? 2 : 0) }))
         .filter((x) => x.gap > 0.25)
         .sort((a, b) => b.gap - a.gap);
@@ -676,7 +812,7 @@ export function createCoach(input: CoachInput) {
         const exercise = pickFor(s.id, taken);
         if (!exercise) continue;
         taken.push(exercise.id);
-        result.push({ exercise, reason: `${s.label}: ${s.weekSets} of ${s.target} sets this week` });
+        result.push({ exercise, reason: `${s.label} · ${s.weekSets + (inSession[s.id] ?? 0)} of ${s.target} sets including this session` });
       }
       return result;
     },

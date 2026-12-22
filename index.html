@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="A workout log that plans your next session from what you really did." />
-    <meta name="theme-color" content="#101418" />
+    <meta name="theme-color" content="#0e1011" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Heavy Duty" />
@@ -12,7 +12,7 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
-    <link rel="mask-icon" href="/mask-icon.svg" color="#E8442A" />
+    <link rel="mask-icon" href="/mask-icon.svg" color="#88b922" />
     <title>Heavy Duty</title>
     <script>
       // Pick light or dark before the first paint, so the screen never flashes.
@@ -21,7 +21,7 @@
         try { theme = JSON.parse(localStorage.getItem("hd_settings")).state.theme || "auto"; } catch (e) {}
         var dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
-        document.querySelector('meta[name="theme-color"]').content = dark ? "#101418" : "#e6e9eb";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#0e1011" : "#f5f6f7";
       })();
     </script>
   </head>

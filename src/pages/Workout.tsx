@@ -56,7 +56,7 @@ export function Workout() {
     return (
       <Page bare>
         <h1 className="title">{active.dayName} is still open</h1>
-        <p className="-mt-6 text-ink-2">You can only run one workout at a time.</p>
+        <p className="text-ink-2">You can only run one workout at a time.</p>
         <div className="flex flex-col gap-3">
           <Link className="btn" to={`/workout/${active.dayId}`} replace>Go back to it</Link>
           <button className="btn danger" onClick={() => useWorkoutStore.getState().cancelWorkout()}>Discard it and start this one</button>
@@ -68,7 +68,7 @@ export function Workout() {
     return loggedToday ? (
       <Page bare>
         <h1 className="title">You already logged today</h1>
-        <p className="-mt-6 text-ink-2">The app keeps one session a day. To train again, open History and move or change the session you logged.</p>
+        <p className="text-ink-2">The app keeps one session a day. To train again, open History and move or change the session you logged.</p>
         <Link className="btn" to="/">Back to Today</Link>
         <Link className="link" to="/history">Open History</Link>
       </Page>
@@ -136,7 +136,7 @@ function Logger({ active, onLeave }: { active: ActiveWorkoutState; onLeave: (to:
     if (current.reps <= 0) return say("Enter your reps first.");
     const before = entry.sets;
     const finished = { ...current, completed: true };
-    const advice = exercise && current.toFailure ? getNextSetAdvice(exercise, current) : null;
+    const advice = exercise && current.toFailure ? getNextSetAdvice(exercise, current, active.mode === "easy") : null;
     const sets = before.map((s, i) => {
       if (i === setIndex) return finished;
       const follows = advice && i > setIndex && s.toFailure && isOpenSet(s) && !edited.current.has(`${entry.id}:${i}`);
@@ -199,12 +199,16 @@ function Logger({ active, onLeave }: { active: ActiveWorkoutState; onLeave: (to:
         </button>
       )}
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="logger-content relative flex min-h-0 flex-1 flex-col">
       <div className="logger-main" ref={main}>
         {entry ? (
           <>
-            <ExerciseHead key={entry.id} entry={entry} exercise={exercise} onInfo={() => setOverlay({ kind: "info" })} onMenu={() => setOverlay({ kind: "menu" })} />
-            {!entry.skipped && <SetList entry={entry} exercise={exercise} selected={setIndex} onSelect={(i) => setPicked(i === nextSet ? null : i)} />}
+            <div className="logger-tools">
+              <button className="link" onClick={() => setOverlay({ kind: "list" })}><Icon name="list" size={18} />Exercise {index + 1} of {entries.length}<Icon name="chevron" size={15} /></button>
+              <button className="link plain" onClick={() => setOverlay({ kind: "add" })}><Icon name="plus" size={16} />Add exercise</button>
+            </div>
+            <ExerciseHead easy={active.mode === "easy"} key={entry.id} entry={entry} exercise={exercise} onInfo={() => setOverlay({ kind: "info" })} onMenu={() => setOverlay({ kind: "menu" })} />
+            {!entry.skipped && <SetList easy={active.mode === "easy"} entry={entry} exercise={exercise} selected={setIndex} onSelect={(i) => setPicked(i === nextSet ? null : i)} />}
             {!entry.skipped && (
               <div className="-mt-2 flex gap-6">
                 <button className="link plain" onClick={() => {
@@ -235,6 +239,7 @@ function Logger({ active, onLeave }: { active: ActiveWorkoutState; onLeave: (to:
       </div>
 
       <div className="logger-dock">
+        {current && <div className="desktop-set"><span className="eyebrow">{!isOpenSet(current) ? "Edit set" : current.toFailure && entry ? `Set ${workNumber(entry, setIndex)}` : "Warm-up"}</span><span className="meta">{active.dayName}</span></div>}
         {timer.running && <RestBar {...timer.running} onAdd={(s) => timer.start(s)} onStop={timer.stop} />}
         {!entry ? <button className="btn" onClick={() => setOverlay({ kind: "add" })}>Add an exercise</button>
           : entry.skipped ? (
@@ -337,7 +342,7 @@ function Elapsed({ since }: { since: string }) {
   return <>{useElapsedTimer(since).formatted}</>;
 }
 
-function ExerciseHead({ entry, exercise, onInfo, onMenu }: { entry: ExerciseEntry; exercise?: Exercise; onInfo: () => void; onMenu: () => void }) {
+function ExerciseHead({ easy, entry, exercise, onInfo, onMenu }: { easy: boolean; entry: ExerciseEntry; exercise?: Exercise; onInfo: () => void; onMenu: () => void }) {
   const history = useWorkoutStore((s) => s.history);
   const message = useMemo(() => (exercise ? getSuggestion(exercise, history).message : ""), [exercise, history]);
   const look = useMemo(() => {
@@ -346,14 +351,14 @@ function ExerciseHead({ entry, exercise, onInfo, onMenu }: { entry: ExerciseEntr
     return map;
   }, [exercise]);
   return (
-    <div className="flex items-start gap-4">
+    <div className="exercise-head flex items-start gap-4">
       <div className="grow">
         <div className="flex items-start gap-1">
           <h1 className="title !text-[27px]">{exercise?.name ?? entry.name}</h1>
           <button className="icon-btn -mt-1.5" aria-label="Exercise options" onClick={onMenu}><Icon name="more" /></button>
         </div>
         {exercise && <p className="meta mt-1">{describeExercise(exercise)}</p>}
-        {!entry.skipped && message && <p className="mt-2.5 text-[15px] text-ink-2">{keepRanges(message)}</p>}
+        {!entry.skipped && message && <p className="mt-2.5 text-[14px] text-ink-2">{easy ? "Easy session. Use a comfortable load and leave several clean reps in reserve." : keepRanges(message)}</p>}
       </div>
       {exercise && (
         <button className="h-[118px] w-[54px] flex-none" aria-label="How to do it" onClick={onInfo}>
@@ -364,13 +369,13 @@ function ExerciseHead({ entry, exercise, onInfo, onMenu }: { entry: ExerciseEntr
   );
 }
 
-function SetList({ entry, exercise, selected, onSelect }: { entry: ExerciseEntry; exercise?: Exercise; selected: number; onSelect: (index: number) => void }) {
+function SetList({ easy, entry, exercise, selected, onSelect }: { easy: boolean; entry: ExerciseEntry; exercise?: Exercise; selected: number; onSelect: (index: number) => void }) {
   const history = useWorkoutStore((s) => s.history);
   const last = getLastSets(entry.id, history) ?? [];
   const lastWork = last.filter((s) => s.toFailure);
   const work = entry.sets.filter((s) => s.toFailure).length;
   return (
-    <div className="flex flex-col">
+    <div className="set-list">
       {entry.sets.map((set, i) => {
         const open = set.completed === false;
         const n = workNumber(entry, i);
@@ -380,7 +385,7 @@ function SetList({ entry, exercise, selected, onSelect }: { entry: ExerciseEntry
             <span className={open ? "num text-ink-3" : "num text-good"} aria-label={set.toFailure ? `Set ${n}` : "Warm-up"}>{set.toFailure ? n : "W"}</span>
             <span className="py-2">
               <span className={`tnum ${i === selected ? "font-semibold" : open ? "text-ink-2" : ""}`}>{formatSet(set)}</span>
-              {i === selected && open && exercise && <span className="meta block">{set.toFailure ? getEffortCue(exercise, n === work) : "Easy. Just get the muscle ready"}</span>}
+              {i === selected && open && exercise && <span className="meta block">{set.toFailure ? easy ? "Keep several reps in reserve" : getEffortCue(exercise, n === work) : "Easy. Just get the muscle ready"}</span>}
             </span>
             {open ? before && <span className="meta tnum">Last {formatSet(before)}</span> : <span className="text-good"><Icon name="check" /></span>}
           </button>
@@ -412,7 +417,8 @@ function NextButton({ entries, next, onGo, onFinish }: { entries: ExerciseEntry[
 
 function Suggestions({ ids, onPick }: { ids: string[]; onPick: (exercise: Exercise) => void }) {
   const coach = useCoach();
-  const list = useMemo(() => coach.suggest(ids), [coach, ids]);
+  const entries = useWorkoutStore((s) => s.activeWorkout?.exercises);
+  const list = useMemo(() => coach.suggest(ids, 3, entries), [coach, ids, entries]);
   if (!list.length) return null;
   return (
     <section>

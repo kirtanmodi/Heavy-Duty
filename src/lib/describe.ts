@@ -10,7 +10,7 @@ export const stateNames: Record<MuscleState, string> = {
   new: "Not trained yet",
 };
 
-const readyLabel = (days: number) => (days <= 1 ? "Ready tomorrow" : `Ready in ${days} days`);
+const readyLabel = (days: number) => (days <= 1 ? "Likely ready tomorrow" : `Allow about ${days} more days`);
 
 /** "Recovering. Ready tomorrow." */
 export function describeMuscle(s: MuscleStatus): string {
@@ -21,7 +21,7 @@ export function describeMuscle(s: MuscleStatus): string {
 
 export const describeWeek = (s: MuscleStatus) => (s.target ? `${s.weekSets} of ${s.target} sets in the last 7 days.` : `${s.weekSets} sets in the last 7 days.`);
 
-/** Colours for the figure. `focus` muscles are drawn in ink. */
+/** Colours for the figure. `focus` muscles are highlighted. */
 export function bodyLook(muscles: MuscleStatus[], focus: MuscleId[] = []): Partial<Record<MuscleId, string>> {
   const look: Partial<Record<MuscleId, string>> = {};
   for (const m of muscles) look[m.id] = focus.includes(m.id) ? "today" : m.state;

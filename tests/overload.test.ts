@@ -42,3 +42,8 @@ describe("progression", () => {
     expect(sets.map((s) => s.toFailure)).toEqual([false, true, true, true]);
   });
 });
+
+it("keeps a manually chosen easy load without pushing for an increase", () => {
+  expect(getNextSetAdvice(press, set(60, 12), true)).toEqual({ weight: 60, reps: 6 });
+  expect(getNextSetAdvice(press, set(60, 3), true).weight).toBeLessThan(60);
+});

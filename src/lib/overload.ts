@@ -98,7 +98,7 @@ export function createMentzerSets(
 /** Effort cue. Growth needs hard sets, but every set to failure is not needed. */
 export function getEffortCue(exercise: Exercise, isLastSet: boolean): string {
   if (exercise.type === 'compound' && exercise.equipment === 'barbell') return 'Stop with 1-2 clean reps left'
-  return isLastSet ? 'Last set. Go until no clean rep is left' : 'Stop with about 1 rep left'
+  return isLastSet ? 'Last set. Stop with 0-2 clean reps left' : 'Stop with about 1 rep left'
 }
 
 export interface NextSetAdvice {
@@ -113,7 +113,7 @@ export interface NextSetAdvice {
  * rep range: far below it the weight drops, far above it the weight goes up,
  * anything else repeats the weight and expects about one rep less.
  */
-export function getNextSetAdvice(exercise: Exercise, done: SetEntry): NextSetAdvice {
+export function getNextSetAdvice(exercise: Exercise, done: SetEntry, easy = false): NextSetAdvice {
   const [low, high] = exercise.repRange
   const { weight, reps } = done
   const same = { weight, reps: Math.max(low, Math.min(high, reps - 1)) }
@@ -127,6 +127,7 @@ export function getNextSetAdvice(exercise: Exercise, done: SetEntry): NextSetAdv
     if (next <= 0) return same
     return { weight: next, reps: low, note: `You got ${reps} reps, so the next set is ${next} kg. That keeps you at ${low}-${high}.` }
   }
+  if (easy) return { weight, reps: low }
   if (reps >= high + 2) {
     const next = roundWeight(Math.max(weight + step, Math.min(weight * (1 + MAX_JUMP_RATIO), Math.floor(loadFor(low) / step) * step)))
     return { weight: next, reps: low, note: `You got ${reps} reps, so the next set is ${next} kg. The weight was too light.` }

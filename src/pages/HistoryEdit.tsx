@@ -61,12 +61,12 @@ function Editor({ workout, isNew }: { workout: WorkoutEntry; isNew: boolean }) {
   };
 
   return (
-    <Page bare>
+    <Page bare className="editor">
       <SubHeader to="/history" back="Back without saving" title={isNew ? "Log a past workout" : "Edit workout"} />
-      <p className="-mt-7 text-ink-2">{getTitle(workout)}, {formatDayDate(workout.date)}. {isNew && "The numbers are a guess from your last sessions. Change what was different."}</p>
+      <p className="text-ink-2">{getTitle(workout)}, {formatDayDate(workout.date)}. {isNew && "The numbers are a guess from your last sessions. Change what was different."}</p>
 
       {entries.map((e, i) => (
-        <section key={i} className="flex flex-col gap-2">
+        <section key={i} className="panel flex flex-col gap-2">
           <div className="flex items-center">
             <h2 className="h2 grow">{e.name}</h2>
             <button className="icon-btn" aria-label={`Move ${e.name} up`} disabled={!i} onClick={() => move(i, i - 1)}><Icon name="up" size={20} /></button>
@@ -81,7 +81,7 @@ function Editor({ workout, isNew }: { workout: WorkoutEntry; isNew: boolean }) {
                 const n = e.sets.slice(0, j + 1).filter((x) => x.toFailure).length;
                 const label = s.toFailure ? `set ${n}` : "warm-up";
                 return (
-                  <div key={j} className="grid grid-cols-[44px_1fr_1fr_44px] items-center gap-2">
+                  <div key={j} className="edit-row">
                     <button className="num h-11 rounded-xl text-ink-2 active:bg-fill" aria-label={`${e.name}, ${label}. Change to ${s.toFailure ? "warm-up" : "hard set"}`} onClick={() => changeSet(i, j, { toFailure: !s.toFailure })}>{s.toFailure ? n : "W"}</button>
                     <NumberField label={`${e.name}, ${label}, weight`} unit="kg" value={s.weight} onChange={(weight) => changeSet(i, j, { weight })} />
                     <NumberField label={`${e.name}, ${label}, reps`} unit="reps" value={s.reps} onChange={(reps) => changeSet(i, j, { reps })} />
@@ -97,7 +97,7 @@ function Editor({ workout, isNew }: { workout: WorkoutEntry; isNew: boolean }) {
           )}
         </section>
       ))}
-      {entries.length > 0 && <p className="meta -mt-4">W is a warm-up. Tap it to count the set as a hard set.</p>}
+      {entries.length > 0 && <p className="meta">W is a warm-up. Tap it to count the set as a hard set.</p>}
       <button className="btn quiet" onClick={() => setPicker("add")}><Icon name="plus" />Add an exercise</button>
       <div className="dock !bottom-0 !-mb-7 !pb-[calc(16px+env(safe-area-inset-bottom))]">
         {error && <p className="mb-2 text-hot" role="alert">{error}</p>}

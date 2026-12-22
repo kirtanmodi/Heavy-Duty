@@ -12,13 +12,14 @@ export function Exercises() {
   const { customExercises, removedIds, undoRemove, addExercise } = useExerciseStore();
   useExerciseStore((s) => s.nameOverrides);
   const [search, setSearch] = useState("");
+  const [group, setGroup] = useState("All");
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [removed, setRemoved] = useState<Exercise | null>(null);
 
   const all = getEffectiveExercises();
   const query = search.trim().toLowerCase();
-  const matches = all.filter((e) => e.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
+  const matches = all.filter((e) => [e.name, muscleLabel(mainMuscle(e)), equipmentLabels[e.equipment]].some((text) => text.toLowerCase().includes(query))).sort((a, b) => a.name.localeCompare(b.name));
   const known = exerciseGroups.flatMap((g) => g.muscles as readonly string[]);
   const groups = [
     ...exerciseGroups.map((g) => ({ label: g.label as string, list: matches.filter((e) => (g.muscles as readonly string[]).includes(e.primaryMuscles[0])) })),
@@ -28,12 +29,16 @@ export function Exercises() {
   const exercise = open ? all.find((e) => e.id === open) : undefined;
 
   return (
-    <Page>
-      <SubHeader to="/setup" back="Setup" title="Exercises" action={<button className="icon-btn -mr-2.5" aria-label="New exercise" onClick={() => setCreating(true)}><Icon name="plus" size={26} /></button>} />
-      <input type="search" className="field -mt-3" placeholder={`Search ${all.length} exercises`} aria-label="Search exercises" value={search} onChange={(e) => setSearch(e.target.value)} />
-      {groups.map((g, i) => (
-        <section key={g.label} className={i > 1 ? "late" : ""}>
-          <h2 className="h2">{g.label}</h2>
+    <Page className="dashboard directory">
+      <SubHeader to="/setup" back="Setup" title="Exercises" action={<button className="btn small" aria-label="New exercise" onClick={() => setCreating(true)}><Icon name="plus" size={18} />Add</button>} />
+      <input type="search" className="field" placeholder={`Search ${all.length} exercises`} aria-label="Search exercises" value={search} onChange={(e) => { setSearch(e.target.value); setGroup("All"); }} />
+      <div className="chips" aria-label="Jump to muscle group" role="group">
+        {["All", ...groups.map((g) => g.label)].map((label) => <button className="chip" aria-pressed={group === label} key={label} onClick={() => setGroup(label)}>{label}</button>)}
+      </div>
+      <div className="catalog">
+      {groups.filter((g) => group === "All" || group === g.label).map((g, i) => (
+        <section key={g.label} className={i > 2 ? "panel late" : "panel"}>
+          <h2 className="h2">{g.label} <span className="meta">{g.list.length}</span></h2>
           <div className="rows">
             {g.list.map((e) => (
               <button key={e.id} className="row" onClick={() => setOpen(e.id)}>
@@ -45,8 +50,8 @@ export function Exercises() {
         </section>
       ))}
       {!groups.length && <p className="text-ink-2">No exercise is called "{search.trim()}". <button className="font-semibold text-ink underline underline-offset-4" onClick={() => setCreating(true)}>Create it</button></p>}
-      {hidden.length > 0 && !query && (
-        <section>
+      {hidden.length > 0 && !query && group === "All" && (
+        <section className="panel">
           <h2 className="h2">Removed</h2>
           <div className="rows">
             {hidden.map((e) => <div key={e.id} className="row"><span className="grow text-ink-3">{e.name}</span><button className="link" onClick={() => undoRemove(e.id)}>Bring back</button></div>)}
@@ -54,8 +59,9 @@ export function Exercises() {
         </section>
       )}
 
+      </div>
       {exercise && <Details key={exercise.id} exercise={exercise} onClose={() => setOpen(null)} onRemoved={() => { setOpen(null); setRemoved(exercise); }} />}
-      {creating && <NewExercise initialName={search.trim()} onCreated={() => setSearch("")} onClose={() => setCreating(false)} />}
+      {creating && <NewExercise initialName={search.trim()} onCreated={() => { setSearch(""); setGroup("All"); }} onClose={() => setCreating(false)} />}
       {removed && (
         <Toast key={removed.id} onClose={() => setRemoved(null)} action={{ label: "Undo", run: () => { undoRemove(removed.id); if (!builtIn.some((e) => e.id === removed.id)) addExercise(removed); } }}>
           {removed.name} removed.

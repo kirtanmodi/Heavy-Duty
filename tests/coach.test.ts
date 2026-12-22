@@ -212,3 +212,85 @@ describe("carrying swaps over", () => {
     expect(getDefaultExerciseIds(program, [[...program, "leg-press"]], resolve)).toEqual(program);
   });
 });
+
+describe("previewing an adapted workout", () => {
+  it("keeps the original plan intact when fitting time and recalculates muscle coverage", () => {
+    const c = coach([]);
+    const base = c.week()[0].session!;
+    const snapshot = structuredClone(base);
+    const short = c.customize(base, {}, 15);
+    expect(short.minutes).toBeLessThanOrEqual(15);
+    expect(short.exercises.length).toBeGreaterThan(0);
+    expect(short.exercises.some((e) => e.id === "incline-bench-press")).toBe(true);
+    expect(short.exercises[0].warmUp).toBe(true);
+    expect(short.hardSets).toBe(short.exercises.reduce((n, e) => n + e.sets, 0));
+    const swap = c.customize(base, { "dumbbell-flyes": "leg-press", "incline-bench-press": "leg-curl" });
+    expect(swap.muscles).toContain("quads");
+    expect(swap.muscles).not.toContain("chest");
+    expect(c.weekWith(swap)[0].session).toEqual(swap);
+    expect(c.week()[0].session).toEqual(snapshot);
+  });
+
+  it("replays a past workout without skipped or removed movements and caps volume", () => {
+    const past = entry("open", 7, ["leg-press", "barbell-row", "removed", "lat-pulldown"], 6);
+    past.exercises[1].skipped = true;
+    const c = coach([past]);
+    const repeat = c.repeat(past, "full");
+    expect(repeat.exercises.map((e) => e.id)).toEqual(["leg-press", "lat-pulldown"]);
+    expect(repeat.leftOut.map((e) => e.id)).toEqual(["removed"]);
+    expect(repeat.hardSets).toBe(6);
+    expect(c.repeat(past, "easy").hardSets).toBe(4);
+    expect(past.exercises[0].sets.length).toBe(6);
+  });
+
+  it("keeps a previous swap when the default was skipped later", () => {
+    const recent = lift("hd-monday", 7);
+    recent.exercises[0].skipped = true;
+    const older = entry("hd-monday", 14, ["pec-deck-fly"]);
+    const plan = coach([recent, older]).build("hd-monday")!;
+    expect(plan.exercises.some((e) => e.id === "pec-deck-fly")).toBe(true);
+    expect(plan.exercises.some((e) => e.id === "dumbbell-flyes")).toBe(false);
+  });
+
+  it("counts the actual sets in progress and ignores skipped exercises", () => {
+    const c = coach([]);
+    const active = entry("open", 0, ["lat-pulldown", "leg-press", "barbell-curl", "tricep-pushdown"], 4);
+    const asPlan = () => c.inProgress({ ...active, dayName: active.day });
+    const suggest = () => c.suggest(active.exercises.map((e) => e.id), 20, active.exercises);
+    expect(suggest()).toEqual([]);
+    active.exercises[1].skipped = true;
+    expect(asPlan().hardSets).toBe(12);
+    expect(asPlan().muscles).not.toContain("quads");
+    expect(suggest().some((s) => s.exercise.primaryMuscles.includes("quads"))).toBe(true);
+    expect(suggest().some((s) => s.exercise.primaryMuscles.includes("biceps"))).toBe(false);
+  });
+
+  it("never recommends equipment outside the gym in a hand-picked session", () => {
+    const c = coach([lift("hd-monday", 6)], { isAvailable: (id) => id === "pec-deck-fly" });
+    const plan = c.buildFor(["chest", "back"]);
+    expect(plan.exercises.map((e) => e.id)).toEqual(["pec-deck-fly"]);
+    expect(plan.leftOut[0].name).toBe("Back");
+  });
+
+  it("includes the chosen cardio duration when planning the next day", () => {
+    const c = coach([lift("hd-monday", 2), lift("hd-wednesday", 1), { ...entry("hd-zone2", 3), cardioMinutes: 95 }], { liftDaysPerWeek: 2 });
+    expect(c.weekWith(day("hd-zone2"), 20)[1].type).toBe("cardio");
+    expect(c.weekWith(day("hd-zone2"), 60)[1].type).toBe("rest");
+  });
+
+  it("respects steady volume even with many overdue muscles", () => {
+    const c = coach(usual(16), { goal: "steady" });
+    expect(c.buildFor(coachMuscles.map((m) => m.id)).hardSets).toBeLessThanOrEqual(12);
+    for (const d of c.week()) expect(d.session?.hardSets ?? 0).toBeLessThanOrEqual(12);
+  });
+});
+
+it("bases the cooldown on the actual split without renaming the historical workout", () => {
+  const offPlan = entry("hd-monday", 1, ["leg-press", "leg-extension", "leg-curl"]);
+  const c = coach([offPlan]);
+  expect(c.rank().find((r) => r.day.id === "hd-monday")?.daysSince).toBeNull();
+  expect(c.rank().find((r) => r.day.id === "hd-friday")?.daysSince).toBe(1);
+  expect(offPlan.dayId).toBe("hd-monday");
+  const free = coach([entry("open", 1, ["barbell-row", "lat-pulldown", "barbell-shrugs"])]);
+  expect(free.rank().find((r) => r.day.id === "hd-wednesday")?.daysSince).toBe(1);
+});
