@@ -1,19 +1,35 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { defaultGymEquipmentProfile } from "../lib/curatedWorkout";
-import type { CustomGymEquipment, GymEquipmentProfile, ProgramId } from "../types";
+import type { CustomGymEquipment, GymEquipmentProfile, ProgramId, Theme, TrainingGoal } from "../types";
 
 function buildDefaultGymEquipmentProfile(): GymEquipmentProfile {
   return { ...defaultGymEquipmentProfile };
 }
 
-interface SettingsState {
+/** Settings added after the first release. Older saved data and backups have none of them. */
+export interface CoachSettings {
+  goal: TrainingGoal;
+  liftDaysPerWeek: number;
+  theme: Theme;
+  /** Only used on this device, to work out a daily protein target */
+  bodyWeight: number | null;
+  /** When a backup file was last saved */
+  lastBackupAt: string | null;
+  /** Keep the screen on during a workout */
+  keepAwake: boolean;
+}
+
+const defaultCoachSettings: CoachSettings = { goal: "growth", liftDaysPerWeek: 4, theme: "auto", bodyWeight: null, lastBackupAt: null, keepAwake: true };
+
+interface SettingsState extends CoachSettings {
   activeProgram: ProgramId;
   restTimerSeconds: number;
   autoStartTimer: boolean;
   restTimerSound: boolean;
   gymEquipment: GymEquipmentProfile;
   customGymEquipment: CustomGymEquipment[];
+  updateSettings: (updates: Partial<CoachSettings>) => void;
   setRestTimerSeconds: (seconds: number) => void;
   setAutoStartTimer: (enabled: boolean) => void;
   setRestTimerSound: (enabled: boolean) => void;
@@ -31,7 +47,7 @@ interface SettingsState {
     restTimerSound?: boolean;
     gymEquipment: GymEquipmentProfile;
     customGymEquipment: CustomGymEquipment[];
-  }) => void;
+  } & Partial<CoachSettings>) => void;
   clearAll: () => void;
 }
 
@@ -44,6 +60,8 @@ export const useSettingsStore = create<SettingsState>()(
       restTimerSound: true,
       gymEquipment: buildDefaultGymEquipmentProfile(),
       customGymEquipment: [],
+      ...defaultCoachSettings,
+      updateSettings: (updates) => set(updates),
       setRestTimerSeconds: (seconds) => set({ restTimerSeconds: seconds }),
       setAutoStartTimer: (enabled) => set({ autoStartTimer: enabled }),
       setRestTimerSound: (enabled) => set({ restTimerSound: enabled }),
@@ -100,6 +118,12 @@ export const useSettingsStore = create<SettingsState>()(
           restTimerSound: state.restTimerSound ?? true,
           gymEquipment: { ...buildDefaultGymEquipmentProfile(), ...state.gymEquipment },
           customGymEquipment: state.customGymEquipment,
+          goal: state.goal ?? defaultCoachSettings.goal,
+          liftDaysPerWeek: state.liftDaysPerWeek ?? defaultCoachSettings.liftDaysPerWeek,
+          theme: state.theme ?? defaultCoachSettings.theme,
+          bodyWeight: state.bodyWeight ?? null,
+          lastBackupAt: state.lastBackupAt ?? null,
+          keepAwake: state.keepAwake ?? true,
         }),
       clearAll: () =>
         set({
@@ -109,6 +133,7 @@ export const useSettingsStore = create<SettingsState>()(
           restTimerSound: true,
           gymEquipment: buildDefaultGymEquipmentProfile(),
           customGymEquipment: [],
+          ...defaultCoachSettings,
         }),
     }),
     {

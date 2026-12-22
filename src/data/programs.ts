@@ -1,13 +1,6 @@
 import type { Exercise, Program } from '../types'
 
-/**
- * Easy walk after every lift. Four of them add about 50 min of cardio a week,
- * which, with the two cardio days, gets close to the 150 min weekly target.
- */
-export const POST_LIFT_WALK = {
-  title: 'Walk 10-15 min now',
-  detail: 'Easy pace, about 5 km/h. It cools you down and adds to your weekly cardio.',
-}
+/** Four walks add about 50 min a week, which with two cardio days gets close to 150 min. */
 const POST_LIFT_WALK_TIP = 'After your last set, walk 10-15 min at an easy pace. It cools you down and adds to your weekly cardio.'
 
 export const programs: Program[] = [
@@ -15,7 +8,7 @@ export const programs: Program[] = [
     id: 'heavy-duty-complete',
     name: 'Heavy Duty Complete',
     shortName: 'Program A',
-    description: 'The full Mentzer plan in a 7-day cycle. Four lift days, two cardio days and one full rest day.',
+    description: 'Hard, short lifting on four days, with cardio and rest placed around what you did.',
     recommended: true,
     // 7-day cycle. Every lift group is hit once a cycle, 7 days apart. The
     // exceptions are abs (Push, Legs) and side delts (Push, Arms), each hit
@@ -129,59 +122,60 @@ export const MAX_DEFAULT_EXERCISES = 6
 
 /**
  * Picks the exercise IDs a new session starts with. Each program exercise is a
- * slot for one muscle. A slot keeps last session's pick when it's the same
- * exercise or a swap with the same primary muscle (preferring the same
- * compound/isolation type), so swaps and order carry over. An unfilled slot
- * gets the program exercise back, so a body part that was removed or swapped
- * away is never dropped for good. Last-session exercises that fill no slot
- * (mid-session extras, retired program exercises) aren't carried over.
+ * slot for one muscle. A slot keeps the most recent pick: the same exercise, or
+ * a swap with the same primary muscle (preferring the same compound/isolation
+ * type), so swaps and order carry over. Older sessions are only asked about
+ * slots the newer ones left empty, so an exercise the coach left out for one
+ * day comes back as the user's own swap and not as the program default. Picks
+ * that fill no slot (mid-session extras, retired exercises) are not carried over.
  */
 export function getDefaultExerciseIds(
   programExerciseIds: string[],
-  lastSessionExerciseIds: string[] | undefined,
+  sessions: string[][],
   resolveExercise: (id: string) => Exercise | undefined,
 ): string[] {
   const slots = programExerciseIds.slice(0, MAX_DEFAULT_EXERCISES)
-  const last = [...new Set(lastSessionExerciseIds ?? [])]
-  if (last.length === 0) return slots
+  const filled: (string | undefined)[] = slots.map(() => undefined)
+  const used = new Set<string>()
+  const fill = (slot: number, id: string) => {
+    filled[slot] = id
+    used.add(id)
+  }
 
-  const filled = slots.map((id) => (last.includes(id) ? id : undefined))
-  const used = new Set(filled.filter((id): id is string => id !== undefined))
+  for (const session of sessions) {
+    slots.forEach((id, slot) => {
+      if (!filled[slot] && !used.has(id) && session.includes(id) && resolveExercise(id)) fill(slot, id)
+    })
+    slots.forEach((id, slot) => {
+      const target = resolveExercise(id)
+      if (filled[slot] || !target) return
+      const swaps = session.filter((candidate) => (
+        !used.has(candidate) && resolveExercise(candidate)?.primaryMuscles[0] === target.primaryMuscles[0]
+      ))
+      const swap = swaps.find((candidate) => resolveExercise(candidate)?.type === target.type) ?? swaps[0]
+      if (swap) fill(slot, swap)
+    })
+  }
 
-  slots.forEach((id, slot) => {
-    if (filled[slot]) return
-    const target = resolveExercise(id)
-    if (!target) return
-    const swaps = last.filter((candidate) => (
-      !used.has(candidate) && resolveExercise(candidate)?.primaryMuscles[0] === target.primaryMuscles[0]
-    ))
-    const swap = swaps.find((candidate) => resolveExercise(candidate)?.type === target.type) ?? swaps[0]
-    if (swap) {
-      filled[slot] = swap
-      used.add(swap)
-    }
-  })
-
-  // Carried-over picks keep last session's order; a restored slot goes right
+  // Picks from the last session keep its order. Everything else goes right
   // after whatever fills the slot before it.
-  const ordered = last.filter((id) => used.has(id))
+  const ordered = [...new Set(sessions[0] ?? [])].filter((id) => used.has(id))
   slots.forEach((id, slot) => {
-    if (filled[slot] || !resolveExercise(id)) return
+    const pick = filled[slot] ?? (resolveExercise(id) ? id : undefined)
+    if (!pick || ordered.includes(pick)) return
     let insertAt = 0
     for (let prev = slot - 1; prev >= 0; prev--) {
       const prevId = filled[prev]
-      if (prevId) {
+      if (prevId && ordered.includes(prevId)) {
         insertAt = ordered.indexOf(prevId) + 1
         break
       }
     }
-    ordered.splice(insertAt, 0, id)
-    filled[slot] = id
+    ordered.splice(insertAt, 0, pick)
+    filled[slot] = pick
   })
   return ordered
 }
-
-export const programMap = new Map(programs.map(p => [p.id, p]))
 
 /** A logged session's title. Older history entries carry a "Day N — " prefix, which is dropped. */
 export function getSessionTitle(dayName: string): string {
@@ -215,7 +209,7 @@ export const cardioActivities: Record<string, CardioActivity[]> = {
     { name: 'Burpee intervals', note: '6-10 per 30s round, no equipment' },
     { name: 'Kettlebell swings', note: 'Heavy two-hand, hip hinge' },
   ],
-  // Gentle movement for days off. Used by the Home rest-day card.
+  // Gentle movement for days off. Shown on rest days.
   recovery: [
     { name: 'Foam rolling (full body)', note: '30-60s per muscle group' },
     { name: 'Slow walking', note: '3-5 km/h on flat ground, 15-20 min' },
@@ -228,15 +222,4 @@ export const cardioActivities: Record<string, CardioActivity[]> = {
     { name: 'Banded pull-aparts', note: '3 sets of 20 with a light band, for shoulder blade health' },
     { name: 'Deep squat hold', note: '60-90s, for ankle and hip mobility' },
   ],
-  'hd-sunday': [
-    { name: 'Sleep in', note: 'Aim for 8-9 hours total' },
-    { name: 'Gentle stretching', note: '10-15 min, nothing intense' },
-    { name: 'Meditation or breathing', note: '10-20 min of box breathing or a body scan' },
-    { name: 'Leisure walk', note: '15-20 min at an easy pace, outdoors if you can' },
-    { name: 'Meal prep', note: 'High-protein meals for the week ahead' },
-  ],
-}
-
-export function getProgram(id: string): Program | undefined {
-  return programMap.get(id)
 }

@@ -5,15 +5,6 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   server: { host: true, port: 5174 },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/recharts')) return 'charts'
-        },
-      },
-    },
-  },
   plugins: [
     react(),
     tailwindcss(),
@@ -24,9 +15,9 @@ export default defineConfig({
         id: '/',
         name: 'Heavy Duty Workout Tracker',
         short_name: 'Heavy Duty',
-        description: 'Track Mike Mentzer-inspired HIT workouts, progressive overload, and recovery on your phone.',
-        theme_color: '#090909',
-        background_color: '#090909',
+        description: 'A workout log that plans your next session from what you really did.',
+        theme_color: '#101418',
+        background_color: '#101418',
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone', 'browser'],
         orientation: 'portrait',
@@ -58,29 +49,28 @@ export default defineConfig({
           {
             name: 'Start open workout',
             short_name: 'Open workout',
-            description: 'Jump straight into a freeform workout.',
+            description: 'Start empty and add exercises as you go.',
             url: '/workout/open',
             icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
           {
             name: 'View progress',
             short_name: 'Progress',
-            description: 'Open charts, PRs, and workout trends.',
+            description: 'See if you are getting stronger.',
             url: '/progress',
             icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
           {
             name: 'Workout history',
             short_name: 'History',
-            description: 'Review past workouts and edit sessions.',
+            description: 'Look back at your sessions.',
             url: '/history',
             icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
         ],
       },
       workbox: {
-        // Precache only the Latin font subset; other subsets load on demand via unicode-range.
-        globPatterns: ['**/*.{js,css,html}', '**/geist-latin-wght-normal-*.woff2'],
+        globPatterns: ['**/*.{js,css,html,woff2}'],
       },
     }),
   ],

@@ -15,7 +15,6 @@ interface ExerciseState {
   undoRemove: (id: string) => void
   setWeightMode: (id: string, mode: 'bodyweight' | 'weighted') => void
   setEquipmentOverride: (id: string, equipment: Equipment) => void
-  clearEquipmentOverride: (id: string) => void
   restoreState: (state: {
     customExercises: Exercise[]
     nameOverrides: Record<string, string>
@@ -68,13 +67,6 @@ export const useExerciseStore = create<ExerciseState>()(
         set((state) => ({
           equipmentOverride: { ...state.equipmentOverride, [id]: equipment },
         })),
-
-      clearEquipmentOverride: (id) =>
-        set((state) => {
-          const { [id]: _removed, ...rest } = state.equipmentOverride
-          void _removed
-          return { equipmentOverride: rest }
-        }),
 
       restoreState: (state) =>
         set({

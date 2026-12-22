@@ -8,153 +8,115 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev          # Start dev server on port 5174
 npm run build        # TypeScript check + Vite build (tsc -b && vite build)
 npm run lint         # ESLint (flat config, TS/TSX only)
+npm test             # Vitest, runs tests/**/*.test.ts once
 npm run preview      # Preview production build
-netlify deploy --prod  # Deploy to Netlify
+netlify deploy --prod  # Deploy to Netlify (pushes to main also deploy)
 ```
-
-No test framework is configured.
 
 ## Tech Stack
 
-- React 19 + TypeScript (strict mode, `noUnusedLocals`/`noUnusedParameters` enabled)
-- Vite 7 with Tailwind CSS v4 (`@tailwindcss/vite` plugin, `@theme` block in `index.css`)
-- Zustand for state (persisted to localStorage)
+- React 19 + TypeScript (strict mode, `noUnusedLocals`/`noUnusedParameters`, `erasableSyntaxOnly`)
+- Vite 7 with Tailwind CSS v4 (`@tailwindcss/vite`, tokens and component classes in `src/index.css`)
+- Zustand 5, persisted to localStorage
 - React Router DOM v7 (BrowserRouter)
-- PWA via `vite-plugin-pwa` (service worker auto-update, manifest in `vite.config.ts`)
-- Deployed to Netlify (SPA catch-all redirect in `netlify.toml`)
+- Vitest 3 for the pure logic and the stores
+- PWA via `vite-plugin-pwa` (auto-update, manifest in `vite.config.ts`), hosted on Netlify (SPA redirect in `netlify.toml`)
+- No chart or animation library. Charts are small SVG components, motion is CSS.
+
+## Rules that must not break
+
+- **User data comes first.** All data lives in localStorage under `hd_workouts`, `hd_exercises` and `hd_settings`. Never rename a key, and never change the meaning of a saved field. New fields must be optional. `tests/data.test.ts` holds the shapes written by earlier versions: they must keep loading and saving unchanged.
+- **Program day IDs stay** (`hd-monday`, `hd-wednesday`, `hd-friday`, `hd-arms`, `hd-zone2`, `hd-intervals`, `hd-rest`). History points at them. `manual-cardio`, `manual-recovery`, `manual-rest`, `open` and IDs from older cycles also exist in history.
+- **One session per day.** `finishWorkout`, `logCardioSession`, `updateWorkoutDate` and `addHistoryEntry` return `false` when the date is taken. Callers must check.
+- **History is sorted newest first** after every mutation (`sortHistory`).
+- **The plan is never stored.** It is worked out from history each time, so it cannot go out of date.
 
 ## Architecture
 
 ```
 src/
-├── App.tsx              # BrowserRouter + lazy routes + Suspense skeletons + page transitions + PwaInstallPrompt
-├── main.tsx             # React root mount
-├── index.css            # Tailwind v4 @theme (design tokens + base styles)
-├── types/index.ts       # All shared TypeScript types
+├── main.tsx, App.tsx       # Routes, error boundary, theme, stale-session check, storage persistence request
+├── index.css               # Design system: tokens (light + dark) and component classes
+├── types/index.ts
 ├── store/
-│   ├── workoutStore.ts  # Zustand: workout history + active workout (key: hd_workouts)
-│   ├── exerciseStore.ts # Zustand: custom exercises, name overrides, weight mode, equipment overrides (key: hd_exercises)
-│   └── settingsStore.ts # Zustand: program selection, rest timer, auto-start timer, sound alert, gym equipment profile, custom gym equipment, cardio log settings (key: hd_settings)
-├── data/
-│   ├── exercises.ts     # Static exercise catalog (~50 exercises) + lookup helpers + auto-replacement
-│   ├── programs.ts      # Program definitions (days, cardio/rest days)
-│   └── quotes.ts        # Mike Mentzer quotes
+│   ├── workoutStore.ts     # History, active workout, last completed (hd_workouts). Caches the history JSON so taps stay fast
+│   ├── exerciseStore.ts    # Custom exercises, renames, removed IDs, weight mode, equipment overrides (hd_exercises)
+│   └── settingsStore.ts    # Timer, gym equipment, and coach settings: goal, liftDaysPerWeek, theme, bodyWeight, keepAwake, lastBackupAt (hd_settings)
+├── data/                   # exercises.ts (catalog, effective lookups, auto replacement, rest seconds), programs.ts (days, cardio lists, default exercises)
 ├── lib/
-│   ├── overload.ts      # Progressive overload algorithm (pure function, bodyweight-aware) + Mentzer warm-up/working set creation + Back Off helper
-│   ├── stats.ts         # Workout stats (volume, sets, progress comparison)
-│   ├── charts.ts        # Exercise session aggregation, 1RM estimation (Epley), PR extraction
-│   ├── curatedWorkout.ts # Gym equipment profile + curated workout builder per lift focus (returns CurateResult)
-│   ├── dates.ts         # Date-key abstraction (YYYY-MM-DD keys, UTC-based day math) + shared formatting (relative dates, day·date, month/year) + daysSinceLastSession
-│   ├── records.ts       # Per-set PR detection (weight, reps, volume) against history
-│   ├── recovery.ts      # Muscle recovery status (per-group days since trained, uses date-key primitives) + rest day activity suggestions + group skip history + smart day suggestions
-│   ├── rollingSchedule.ts # Rolling program cycle: history-aware projection that interleaves logged days with planned days, non-lift type matching, rest-day skipping after 48h+ gaps, stalest-lift-first resumption
-│   ├── routePrefetch.ts # Lazy-load wrappers for all pages + prefetchRoute() to warm chunks on hover/touch/focus
-│   └── export.ts        # v2 full-state backup (all 3 stores) + CSV export, v1 backward-compatible import, runtime field validation
-├── hooks/
-│   ├── useTimer.ts      # Rest timer keyed to a wall-clock deadline + useCountdown (per-second display hook)
-│   ├── useOverload.ts   # Connects overload logic to workout history
-│   └── useElapsedTimer.ts # Elapsed time since workout start (M:SS format)
-├── pages/
-│   ├── Home.tsx            # Suggested hero + compact quick-log rail, "Done for Today" card, interactive dot calendar (legend toggle + "Schedule ›" link), single stats card, muscle recovery card, rest day suggestions, resume banner, full-state backup/export
-│   ├── Workout.tsx         # Active workout logging (session summary card, Back Off controls, collapsible setup tools, toggleable coaching hints + recovery actions, gym curation, cardio/recovery logging)
-│   ├── WorkoutSummary.tsx  # Post-finish summary (stats, exercise list, history link)
-│   ├── Progress.tsx        # Per-exercise charts (1RM trend, volume bars), PR dashboard. Supports deep-link via `location.state.tab` ("schedule" → opens Schedule tab)
-│   ├── History.tsx         # Past workouts with inline edit, delete + exercise filter
-│   ├── Exercises.tsx       # Exercise management (rename, add, remove)
-│   └── MyGym.tsx           # Gym equipment management (toggle, add/edit/remove custom, select all/deselect all, bulk delete)
-└── components/
-    ├── ExerciseCard.tsx         # Shared exercise card (mode: "workout" | "history-edit" for context-aware styling)
-    ├── ExercisePickerModal.tsx  # Shared full-screen exercise picker (swap/add modes, muscle group filter tabs, sheet-surface design)
-    ├── PwaInstallPrompt.tsx     # PWA install banner (beforeinstallprompt + iOS fallback, route-aware visibility)
-    ├── Schedule.tsx             # Rolling cycle schedule view (upcoming days from history-based cycle, recovery pills, staleness, lead-time chips, cycle context reasons, smart warnings, start buttons)
-    ├── StepperInput.tsx         # Reusable ±stepper with long-press + touch-target support (weight/rep inputs)
-    └── layout/
-        ├── PageLayout.tsx   # Safe-area-aware page wrapper
-        └── BottomNav.tsx    # 4-tab floating pill nav: Home, Progress, History, Setup (drawer with Exercises + My Gym). Hidden during active workout. Prefetches route chunks on hover/touch/focus
+│   ├── coach.ts            # THE ENGINE. History in, plan out. Pure functions, no store access
+│   ├── session.ts          # Turns a plan into sets with weights, and starts it. Set formatting
+│   ├── overload.ts         # Weight and rep suggestions, warm-up rule, next-set advice, effort cues
+│   ├── charts.ts           # Trends, 1RM estimate (Epley), strength line, weekly sets
+│   ├── records.ts          # Is this set a new best?
+│   ├── describe.ts, labels.ts, stats.ts   # Plain-word texts and small sums
+│   ├── curatedWorkout.ts   # Gym equipment options, workout templates, isExerciseAvailable
+│   ├── dates.ts            # YYYY-MM-DD date keys and formatting. Do not duplicate date logic
+│   ├── export.ts           # Backup v2 (all stores), CSV, import with field checks, v1 migration
+│   ├── install.ts          # PWA install prompt
+│   └── routePrefetch.ts    # Lazy pages + prefetchRoute()
+├── hooks/                  # useCoach (shared, cached coach), useTimer (deadline based), useElapsedTimer
+├── components/             # ui.tsx (Icon, Page, SubHeader, Sheet, Segments, SwitchRow, Toast), BodyMap + bodyPaths, Stepper, Charts, ExercisePicker, NewExercise, layout/BottomNav
+└── pages/                  # Today, Plan, Workout, WorkoutSummary, Progress, History, HistoryEdit, Setup, Exercises, MyGym
+tests/                      # coach, overload, data (old formats), progress
 ```
-
-### Key Patterns
-
-- **Route-level code splitting** — all pages are lazy-loaded via `React.lazy()` + `Suspense` (wrappers in `lib/routePrefetch.ts`). `App.tsx` provides route-aware `RouteFallback` skeleton shimmer states per route type (workout, progress, history, generic). Page transitions use `motion/react` spring animations with `AnimatePresence mode="wait"`. `prefetchRoute(path)` warms page chunks on hover/touch/focus — used by BottomNav tabs and Home page action buttons. Recharts is split into a separate `charts` chunk via Vite `manualChunks`.
-- **No backend/API** — all data is client-side. Workout history persists in localStorage via Zustand `persist` middleware.
-- **Static exercise/program data** — defined in `src/data/`, looked up via `Map` helpers (`exerciseMap`, `programMap`). Currently only one program: `heavy-duty-complete` with a 7-day rolling cycle: Push (`hd-monday`) → Pull (`hd-wednesday`) → Zone 2 cardio (`hd-zone2`) → Legs & Abs (`hd-friday`) → Arms (`hd-arms`) → Interval cardio (`hd-intervals`) → Rest (`hd-rest`). Lift day IDs predate the cycle and are kept so history still matches; the cardio and rest days got new IDs so entries from the old 8-day cycle (`hd-cardio`, `hd-saturday`, `hd-rest-1/2/3`) are treated as manual non-lift logs instead of being mapped to the wrong slot. Every lift group is hit once a cycle, 7 days apart, except abs (Push, Legs) and side delts (Push, Arms), each twice and 3-4 days apart. Arms have their own day, 3+ days from Push and Pull. All `dayOfWeek` values are `0` (no fixed weekday binding). Program days have a `type` field (`lift`, `cardio`, `recovery`, `rest`). `cardioActivities` holds `hd-zone2` (steady) and `hd-intervals` lists, looked up by day ID, plus a `recovery` list for the Home rest-day card.
-- **Progressive overload** — `lib/overload.ts` is a pure function: given an exercise definition and last session's sets, returns a suggestion (increase/maintain/decrease weight). Progression decisions key off the first working set (to-failure) only — warm-ups are ignored and later working sets are expected to lose reps to fatigue. Bodyweight exercises (`equipment: 'bodyweight+'`) get rep-focused messages instead of weight-focused. Takes optional `olderSessions` (from `getRecentSessionSets` in `workoutStore`, most recent first) for multi-session rules: blank working sets (0 reps) are treated as unlogged (repeat weight), never as failures; beating the top of the range by 2+ reps jumps via Epley estimate to mid-range (rounded down to the increment, capped at +10%), otherwise +1 increment; missing the bottom by 1 rep holds the weight once and only drops on a second consecutive miss at that weight (or a 2+ rep miss); 3 sessions at the same weight with no rep gain appends a Mentzer-style "add a rest day" note. Optional `daysSinceLast` (from `getDaysSinceExercise`) applies an automatic layoff reduction on top: 21+ days → −10%, 42+ days → −20% (rounded down to the increment, at least one increment), type `decrease`. Normal cycle gaps never trigger it.
-- **Mentzer warm-up/working set protocol** — `createMentzerSets(suggestion, exercise, { warmUp })` in `lib/overload.ts` generates a warm-up (~70% of working weight × about half the target reps, min 3, not to failure) plus `WORKING_SETS_PER_EXERCISE` (2) working sets to failure at the same weight, or just the working sets when `warmUp: false`. Both use `4-1-4` tempo. `needsWarmUpSet(exercise, earlierExercises)` skips the warm-up when any of the exercise's primary muscles was a primary target of an earlier exercise in the session (keeps pre-exhaust pairs like leg extension → leg press back-to-back). Workout.tsx passes earlier exercise IDs into `seedExerciseEntry(id, earlierIds)` at every seed site; `hasPersistedSetChanges` accepts either seed shape so reorders/swaps don't lock curation. ExerciseCard labels each set "W" (warm-up) or its working-set number by its `toFailure` flag, with the full wording in the accessible label. Workout includes manual Back Off controls: "Back off today" (inside the Tools disclosure) for all eligible weighted sets and per-exercise "Back Off" from the exercise menu. Both reduce by one exercise-specific increment and do not change overload suggestions/history.
-- **Equipment switching** — each exercise card has a tappable equipment badge that opens an inline picker (barbell/dumbbells/cable/machine/BW+). Overrides persist in `exerciseStore.equipmentOverride` (keyed by exercise ID). `getEffectiveExercise()` in `data/exercises.ts` applies equipment overrides after name overrides.
-- **Gym equipment curation** — `lib/curatedWorkout.ts` defines labeled `CuratedSlot[]` templates per lift focus (4-5 slots, capped by `MAX_DEFAULT_EXERCISES`). Each equipment option's `focuses` lists the lift days it serves, which drives the "X/Y equipment" count. Each slot has ranked candidates with `isAvailable(profile)` checks. `curateWorkoutForFocus(focus, profile, options?)` returns a `CurateResult { exerciseIds, skippedSlots }`. Default mode picks the first available candidate (machine > barbell > dumbbell priority); `{ shuffle: true, avoid }` randomly picks among available candidates, preferring exercises not in the `avoid` list (current workout IDs) so repeated shuffles produce visible changes. Skipped slots (no available equipment) are reported in `skippedSlots` with human-readable labels, shown as a yellow warning in the UI. Workout page shows a "Build from My Gym" section on lift days with "Build workout" (deterministic) and "Shuffle exercises" (randomized) buttons. Curation is locked after any set change, including manual back-off, to prevent overwriting data. Profile persists in `settingsStore.gymEquipment` (type: `Record<string, boolean>` to support custom IDs). Equipment management has a dedicated `/my-gym` page.
-- **My Gym CRUD** — `/my-gym` page supports toggling built-in equipment, adding custom equipment (name + category via bottom sheet), editing custom equipment (rename, change category), removing individual items, select all / deselect all per category, and bulk select mode with multi-delete. Custom equipment stored in `settingsStore.customGymEquipment`. Store actions: `addCustomGymEquipment`, `updateCustomGymEquipment`, `removeCustomGymEquipment`, `bulkSetGymEquipmentAvailability`, `bulkRemoveCustomGymEquipment`.
-- **Cardio/rest/recovery day tracking** — program days with `type: 'cardio'` or `type: 'recovery'` show activity suggestions from `cardioActivities` map in `data/programs.ts`. Workout page renders a "Mark as Done" button to log a cardio/recovery session. Home page "Other Options" grid includes quick-log cards for Cardio, Recovery, and Rest that call `logCardioSession()` directly without navigation. `MANUAL_ACTIVITY` maps `cardio`/`recovery`/`rest` to `manual-cardio`/`manual-recovery`/`manual-rest` dayIds. `logCardioSession` accepts an optional `dateKey` param for backdating. `WorkoutEntry.dayType` field (`DayType = 'lift' | 'cardio' | 'recovery' | 'rest'`) persists the session type. Calendar on Home is color-coded: green for lifts, blue for cardio, blue/60 for recovery, subtle dots for scheduled rest days with no activity.
-- **Muscle recovery status** — `lib/recovery.ts` exports `getMuscleRecoveryStatus(history)` which scans the last 30 lift entries (excluding future-dated entries) and returns per-group recovery status (recovering <4 days, <2 for Abs and <3 for Shoulders since both are hit twice a cycle 3-4 days apart; recovered after; never trained). Biceps and Triceps are separate groups in `exerciseGroups`, so pressing never marks curls as unrecovered. `projectRecoveryStatuses(statuses, daysAhead)` shifts statuses to a future date; Home (hero, calendar) and Schedule judge each planned day by recovery on that date, not today. Uses `getEffectiveExercise()` to resolve custom/swapped exercises (falls back to `exerciseMap` for static lookups). Displayed as a bento card on Home with color-coded pills (orange=recovering, green=ready). Workout page shows a recovery warning banner when targeted muscle groups are still recovering. `muscleToGroup` Map is exported for shared muscle-to-group lookups (used by Workout.tsx recovery banner instead of duplicating the mapping inline). `getDaysSinceLastActivity` and `getGroupSkipHistory` also exclude future-dated entries.
-- **Rolling program cycle** — `lib/rollingSchedule.ts` replaces the fixed Monday–Sunday day-of-week mapping. The cycle is **history-aware**: it scans each date from `startDateKey` forward, skipping dates that already have logged sessions and advancing the cycle index when a logged session matches a program day. **Non-lift type matching**: manually-logged cardio/recovery/rest entries (with `manual-*` dayIds) advance the cycle past any non-lift program day — `isNonLiftTypeMatch()` treats all non-lift types as interchangeable for cycle advancement, so quick-logging cardio on a rest day still moves the schedule forward. Lift days require exact `dayId` match. **Rest-day skipping**: a rest or recovery slot is skipped only when a full day with nothing logged sits between the last session of any kind and today (`hasRestedSinceLastSession`), because the user already rested. Cardio slots are never skipped. This applies to the first open day only; later projected days assume the plan is followed. **Stalest-lift-first after gaps**: when a rest slot is skipped, `resolveStartingCycleIndex()` calls `getMostStaleLiftDayIndex()` to pick the least-recently-done lift day (never-done > oldest > cycle-order tiebreak) instead of blindly rewinding to a recently-completed one. `getNextCycleIndexFromDate` anchors from the last program-day ID match, then forward-scans intermediate manual entries to compute the correct starting index. `RollingScheduleSlot` extends `RollingProgramDay` with `cycleIndex`, `source: "planned" | "logged-program" | "logged-manual"`, and optional `workout` reference. Key exports: `getUpcomingRollingDays(programDays, history, count, startDateKey)` returns a mixed list of logged + planned slots (used by Schedule); `getUpcomingOpenRollingDays(...)` returns only planned/open slots (used by Home hero); `getRollingDayAtOffset(...)` returns a single projected day skipping logged dates (used by calendar future rings).
-- **Smart day suggestions** — `lib/recovery.ts` exports `getLiftDayGroups(day)` (maps a ProgramDay's exercises to muscle group labels) and two suggestion functions. `getSmartProgramDaySuggestion(programDay, programDays, recoveryStatuses, enableAdaptation?)` takes a ProgramDay directly and returns a `SmartSuggestion { type, reason?, suggestion? }`. `getSmartDaySuggestion(dow, dateOffset, programDays, recoveryStatuses)` is the legacy wrapper that resolves by day-of-week. When adaptation is enabled and a lift day's target muscles are recovering (any group trained on every lift day is ignored since switching days can't avoid it; none is in the current cycle), ranks alternative lift days by recovery readiness (% of muscle groups recovered), preferring fully recovered alternatives ("Do X instead. Its muscles are fully recovered") over partially recovered ones ("Do X instead. Y is recovered"), falling back to cardio ("Do cardio instead") if no groups are recovered. Used by Home calendar (amber rings for adapted days), Home hero (recovery suggestion banner), and Schedule component (warning + suggestion text on lift cards).
-- **Skip muscle group (bulk skip)** — recovery banner on Workout page includes "Skip [Group] this week" buttons that skip all exercises targeting a recovering muscle group in one tap. Uses `getGroupSkipHistory(history)` from `lib/recovery.ts` which counts consecutive sessions where all exercises for a group were skipped. Three-tier anti-chronic-skip safeguard: 0 consecutive skips = normal yellow skip button, 1 consecutive skip = amber warning with "Skip anyway" button, 2+ consecutive skips = red text blocking skip (no button). Skipping operates on exercise indices in descending order to preserve array positions.
-- **Rest day activity suggestions** — `lib/recovery.ts` exports `getRestDaySuggestion(daysSinceLastActivity)` returning typed suggestions (full-rest, active-recovery, light-cardio) with randomized activity picks from program cardio definitions (`hd-zone2` for light cardio, `recovery` for recovery activities). Shown on Home on rest/recovery days or when 2+ days inactive.
-- **Bodyweight exercise mode** — exercises with `equipment: 'bodyweight+'` default to reps-only (no Kg column). Users toggle "+ Add Weight" / "BW Only" per exercise. Preference persists in `exerciseStore.weightMode`.
-- **Shared exercise card** — `ExerciseCard` component (`src/components/ExerciseCard.tsx`) renders the full exercise UI (name, equipment, rep range, bodyweight toggle, set inputs, swap/remove icons, inline remove confirmation). Accepts a `mode` prop (`"workout" | "history-edit"`, default `"workout"`) for context-aware styling (different gradient directions, border opacities, button labels, and a helper hint in history-edit mode). Manages bodyweight mode and remove-confirm state internally. Accepts optional `showOverloadBanner`, `overloadSuggestion`, `restButtons`, `onAutoReplace`, `onSkip`, `onUnskip`, and `onSetComplete` props (Workout-only features). When `entry.skipped === true`, renders a collapsed card with exercise name, "Skipped" badge, and 3-dot menu (Unskip/Swap/Remove). Set inputs use `StepperInput` component with ±buttons (weight step from `exercise.weightIncrement`, rep step = 1) and tappable "Last" hints that auto-fill from last session.
-- **Exercise picker modal** — shared `ExercisePickerModal` component (`src/components/ExercisePickerModal.tsx`) used by both Workout and History pages. Supports `mode: 'swap'` (replace exercise) and `mode: 'add'` (append exercise). Filters out exercises already in the workout. **Muscle group filter tabs** at the top (All + per-group pills, only groups with available candidates shown) filter a flat alphabetically-sorted list. In swap mode, tapping an exercise shows an action sheet with "Swap" and "Add to Workout" options via the `onSelectWithAction` prop. Includes a "Create new exercise" button (bottom of list + empty state) that triggers a creation flow via `showCreate` state.
-- **Exercise CRUD (active workout)** — swap exercise (picker modal), auto replace (random same-muscle-group swap), add exercise (dashed button, appends at end with overload suggestion), insert exercise at position (`+` divider buttons between groups), remove exercise (trash icon with inline confirmation), reorder (up/down arrows). Store actions: `addExerciseToWorkout`, `insertExerciseAtIndex`, `removeExerciseFromWorkout`.
-- **Auto replace exercise** — 3-dot menu "Auto Replace" option (blue accent, shuffle icon) instantly swaps the exercise for a random alternative targeting the same muscle group. `getAutoReplacement(exerciseId, excludeIds)` in `data/exercises.ts` finds candidates from `getEffectiveExercisesByGroup`, prioritizing same `type` (compound/isolation) and same `primaryMuscles[0]`, then picks randomly. Excludes exercises already in the workout. Falls back to a feedback toast if no alternatives exist. Only available during active workouts (not history edit).
-- **Exercise CRUD (history edit)** — identical card UI to active workout. Swap exercise (preserves existing sets, changes exercise identity only), add exercise (appends with empty sets), remove exercise, modify sets/reps/weight. All changes saved atomically via `updateHistoryEntry`. Overload banner and rest timer are omitted.
-- **Default exercises** — lift days start with at most `MAX_DEFAULT_EXERCISES` (6) in `data/programs.ts`. Push: fly → incline press, lateral raise, rear delt fly, hanging leg raise (all three delt heads covered). Pull: pullover → pulldown, barbell row, shrugs. Legs & Abs: leg extension → leg press, leg curl, calf raise, cable crunch. Arms: barbell curl, hammer curl, skull crushers, tricep pushdown (heavy lift first, while the elbows are fresh), cable lateral raise (second side-delt hit). New sessions seed via `getDefaultExerciseIds(programIds, lastSessionIds, resolveExercise)`, which treats each program exercise as a muscle slot: a slot keeps last session's pick when it's the same exercise or a same-primary-muscle swap (same compound/isolation type preferred), so swaps and order carry over; an unfilled slot gets the program exercise back (inserted after the previous slot's pick), so a removed or swapped-away body part never drops out for good. Program exercises the user removed from the catalog aren't re-inserted. Users can still add exercises mid-session; extras (and retired program exercises) aren't carried into the next session's defaults. Curation output is also capped at 6.
-- **Post-lift walk** — `POST_LIFT_WALK` in `data/programs.ts`: every lift day carries a tip to walk 10-15 min after the last set (shown on Schedule lift cards), and `WorkoutSummary` shows a "Walk 10-15 min now" note after any lift, open workouts included. Four walks add about 50 min a week, which with the two cardio days gets close to 150 min.
-- **Open workout** — `/workout/open` starts a freeform session with no predefined exercises. Exercise picker opens automatically on entry. Day card on Home uses dashed yellow border. `dayId: "open"` is stored in history and colored `accent-yellow`.
-- **Per-exercise last-done dates** — Home page day cards list each exercise with its last-done date (sourced from `getExerciseLastDoneDate` in `workoutStore`). Exercise list comes from last session history or falls back to the program definition.
-- **Home layout** — Header: `.page-title` "Today" with the date as a muted line below it. Quick Start section (resume banner, suggested hero card, horizontally scrolling Quick log chips for non-lift/open options, collapsible "Other lift days" drawer for alternate lift days), Stats section (Streak, Total Workouts, Last Session cards), interactive calendar (prev/next month navigation arrows with `calendarMonthOffset` state — forward arrow disabled on current month; tappable cells plus optional legend toggle — tap any date to log cardio/rest, undo non-lift logs, or move lift workouts via date picker; future-day dots use rolling cycle projection skipping logged dates; "Schedule ›" link navigates to Progress schedule tab via route state; month label shows year suffix when viewing non-current months), Muscle Recovery section, Rest Day suggestions, Backup & Export. **Quick Start states**: (1) Active workout → green resume banner, quick log hidden. (2) No session today → hero shows the rolling-cycle suggestion ("Suggested" label) with action button + compact quick-log rail below with non-lift options (Cardio/Recovery/Rest/Open) + collapsible lift override drawer. Lift options navigate to `/workout/{dayId}`, non-lift options instant-log via `logManualActivity`, Open navigates to `/workout/open`. (3) Session logged today → hero replaced with "Done for Today" card; non-lift shortcuts disabled, but lift overrides remain navigable in the drawer. `shortcutOptions` = non-lift options, `alternateLiftOptions` = lift options excluding suggested, `allLiftOptions` = all lift options (used when done today). Home page prefetches the most likely next route on mount (active workout path or suggested day path).
-- **History delete workout** — expanded history cards show a trash icon next to "Edit Workout". Tapping it shows an inline red confirmation (matching the "Clear All Data" pattern). Uses `deleteHistoryEntry(workoutId)` store action.
-- **History exercise filter** — clicking an exercise tag in collapsed history cards filters the list to workouts containing that exercise. Active filter shows as a dismissible chip above results.
-- **History card titles** — program day names carry no prefix (e.g., "Chest, Shoulders, Triceps, Abs"). Older history entries stored "Day N — ..."; `getSessionTitle()` in `data/programs.ts` strips it everywhere a session title is shown. Dates always show "Day · Date" format (e.g., "Mon · Feb 23"). Cardio/recovery entries display type badges with distinct styling.
-- **Skip exercise (alternate exercises)** — exercises can be skipped for the current session via 3-dot menu ("Skip This Week"). Skipped exercises render as collapsed single-line cards with a "Skipped" badge. `ExerciseEntry.skipped?: boolean` flag is backwards-compatible. Skipped exercises are preserved in history so they seed back next session (unskipped). `getLastSets`, `getExerciseLastDoneDate`, `getExerciseHistory` all skip over entries where `skipped === true`. `calcStats` excludes skipped exercises from totals. History and WorkoutSummary pages show skipped exercises with distinct styling.
-- **Save/resume workout** — `activeWorkout` is automatically persisted to localStorage via Zustand `persist` middleware on every state change. No explicit save needed. A session belongs to the day it started: `expireStaleWorkout()` (run by `App.tsx` on mount, focus, and visibility change) closes an active workout once its start date has passed — logged sets are saved to history on the start date (unless that date already has an entry), empty sessions are discarded. Home page shows a green "In Progress" resume banner when `activeWorkout !== null`. Navigating to a different day while a workout is active shows a conflict dialog (Resume / Discard & Start New). The X button mid-workout shows a "Leave this workout?" sheet: "Keep going", "Go to Home" (navigates home without cancelling — workout stays active for resume), and "Cancel workout" (discards). A `leavingRef` in Workout.tsx prevents the `useEffect` from re-creating a workout during the AnimatePresence exit animation after finishing, cancelling, or navigating home; an `isLeaving` state renders a blank page during that exit so finish/cancel never flash "You already logged a session today" or "Loading workout...".
-- **Exercise reorder** — up/down arrows per exercise group during active workout. Not available in history edit (order has no functional impact on logged data).
-- **Rest timer** — when a set is completed (checkmark toggle), the rest timer can auto-start using `getSetRestSeconds(exercise)` from `data/exercises.ts`. `restSeconds: 0` marks a pre-exhaust exercise (flyes, pullovers, cable pullover, tricep pushdown, leg extension): its sets rest `PRE_EXHAUST_SET_REST_SECONDS` (60s), and after its last set `goesStraightTo(exercise, next)` skips the timer and shows a 4-second "No rest here. Go straight to X." note, but only when the next non-skipped exercise shares a primary muscle. Controlled by `settingsStore.autoStartTimer` (default: true). The timer can play a short Web Audio completion sound controlled by `settingsStore.restTimerSound` (default: true). Both toggles are switch rows in the rest-timer bottom sheet (large countdown, presets, Skip rest). `useTimer` stores only the deadline (`endsAt`) and fires one `setTimeout` at the end, so the countdown stays correct after the phone locks and the Workout page re-renders only on start/stop; the `RestCountdown` child re-renders once per second via `useCountdown`. The progress bar animates `transform: scaleX` (compositor-only). Each beep creates an `AudioContext` and closes it 1s later.
-- **Stepper inputs** — `StepperInput` component (`src/components/StepperInput.tsx`) wraps number inputs with `[-]` / `[+]` buttons. Long-press for rapid increment via `useRef`-based interval. Weight step respects `exercise.weightIncrement`; rep step is always 1. Tappable "Last" hints auto-fill from last session. Timers are cleared before a new press starts and on unmount, so a held button can never leave a repeat running.
-- **Data export & backup (v2)** — "Backup & Export" section on Home page. `lib/export.ts` handles JSON export (full-state backup: all 3 stores including `activeWorkout`, `lastCompletedWorkout`, exercise overrides, settings, gym equipment, and rest-timer sound preference) and CSV export (flat: one row per set, includes `dayType` column). Import is **destructive** (wipe + restore via `clearAll()` + `restoreState()` across all stores, not additive merge). v1 backup format is detected and migrated on import with sensible defaults. Runtime field-by-field validation (`asStringRecord`, `asWeightModeRecord`, etc.) sanitizes imported data.
-- **Progress charts & PR dashboard** — `/progress` route with `recharts` library. Charts/Schedule toggle at top (initializes from `location.state.tab` when deep-linked). Exercise picker stays collapsed by default, opens into muscle-group tabs with full-width exercise rows, and each row shows session count. Active exercise header displays name, muscles, equipment, and type. Color-coded PR badges use horizontal scrolling chips on small screens. Pill-style 1RM/Volume chart toggle. Collapsed session history shows the latest two sessions by default. `lib/charts.ts` provides pure aggregation functions. `groupColors` map in Progress.tsx assigns per-group colors; `muscleToGroup` map links muscle IDs to `exerciseGroups` labels.
-- **Schedule view** — `Schedule` component (`src/components/Schedule.tsx`) in the Progress page's "Schedule" tab. Shows the rolling program cycle (one full cycle from the next projected day) with compact cards, date labels (e.g., "Mon · Mar 16"), type badge (Lift/Cardio/Recovery/Rest), lead-time chips, compact stats, and "Start Workout" buttons. Legend chips are hidden behind a Legend toggle. Expanded cards show cycle context ("Why this day is here"), exercise lists, recovery pills, descriptions, tips, and smart warnings. Logged days show a "Logged" chip, activity summary, and no start button; smart suggestions are suppressed for logged days. The first `source === "planned"` slot is highlighted as "Next up" (elevated card, subtle ring, red dot badge). Uses `getEffectiveExercise()`, `getMuscleRecoveryStatus()`, `getLiftDayGroups()`, `getSmartProgramDaySuggestion()`, `getUpcomingRollingDays()`, and `daysSinceLastSession()`.
-- **Date-key abstraction** — `lib/dates.ts` uses `YYYY-MM-DD` string keys as the canonical "day" type. `formatDateKey(date)` and `getIsoDateKey(iso)` convert to date keys; `parseDateKey(dateKey)` converts back to a `Date`. `daysBetweenDateKeys()` and `daysSinceIsoDate()` do UTC-based day math (eliminates timezone/DST bugs). `addDaysToDateKey(dateKey, days)` offsets a date key by N days. `createSessionIso(dateKey)` pins timestamps to noon local time. Also provides `formatRelativeDate` ("Today"/"Tomorrow"/"In 3 days"/"3 days ago"), `formatRelativeDateShort` ("3d ago"/"In 3d"), `formatDayDate` ("Mon · Mar 14"), `formatMonthYear` ("March 2026"), `getTodayDateKey()`, and `daysSinceLastSession(dayId, history)` (excludes future-dated entries). Used by all pages, `lib/recovery.ts`, and `lib/rollingSchedule.ts` — avoid duplicating date logic.
-- **History sort invariant** — `sortHistory()` in `workoutStore` ensures chronological order after every mutation (`finishWorkout`, `logCardioSession`, `updateWorkoutDate`, `importHistory`, `restoreState`).
-- **Workout date mutation** — `updateWorkoutDate(workoutId, dateKey)` store action allows moving a workout to a different date (re-sorts history after). Returns `false` if the target date already has a workout (collision guard via `hasWorkoutOnDate`). Future-date validation remains on the caller side.
-- **One-session-per-day enforcement** — `finishWorkout()`, `logCardioSession()`, and `updateWorkoutDate()` all return `boolean` (`true` = success, `false` = blocked by existing entry on the same date). The shared `hasWorkoutOnDate(history, dateKey, excludeId?)` helper prevents duplicate entries per day at the store level. **UI enforcement**: Workout page blocks starting a new session when today already has a completed entry (shows a message directing to the calendar). `handleFinish`, `handleMarkDone`, quick-log buttons, and calendar move all check return values and show inline error messages. Calendar cells are tappable on future dates (future-date validation removed from workout date move).
-- **Store restore/clear** — all 3 stores (`workoutStore`, `exerciseStore`, `settingsStore`) expose `restoreState()` for wholesale state replacement from backup. `exerciseStore` also has `clearAll()` for reset-before-restore. `settingsStore.restoreState` merges `gymEquipment` over defaults so new equipment added after backup still gets defaults.
-- **Mobile-first PWA** — max-width 460px, safe-area insets, portrait orientation, `display_override: [window-controls-overlay, standalone]`. Full manifest with maskable icons, 3 app shortcuts (Open Workout, Progress, History). `PwaInstallPrompt` component handles `beforeinstallprompt` lifecycle (Chrome/Edge) with iOS fallback (manual "Add to Home Screen" instructions), dismiss persistence in localStorage, and only appears on Home. Bottom nav is a 4-tab floating glass pill (`floating-nav`, `rounded-full`): Home, Progress, History, Setup. Setup tab opens a `sheet-surface` popover with Exercises + My Gym links and closes after choosing a setup route. Nav hides on workout and history-edit routes. All nav links prefetch route chunks on hover/touch/focus via `prefetchRoute()`.
-
-### Curation Templates
-
-Each lift focus has a slot template. Slots are filled top-to-bottom; skipped slots (no matching equipment) are reported in the UI.
-
-| Push (5 slots) | Pull (4 slots) | Legs & Abs (5 slots) | Arms (5 slots) |
-|---|---|---|---|
-| Chest fly | Lat isolation | Quad isolation | Bicep curl |
-| Chest press | Lat compound | Quad compound | Hammer curl |
-| Lateral raise | Row | Leg curl | Triceps |
-| Rear delt | Shrugs | Calf raise | Triceps finisher |
-| Abs | | Abs | Side delt |
-
-Every muscle group gets at least one direct exercise across the four lift days. Abs are trained on Push and Legs, each slot preferring a different movement (Push: hanging leg raise, Legs: ab crunch machine). Shoulders: side delts and rear delts are trained directly on Push, side delts again on Arms; front delts are covered by the incline press. On Arms, the Triceps slot prefers skull crushers and the finisher prefers pushdowns, so the heavy lift comes first. Dips are left out of Arms because their chest work would leave chest recovering for the next Push.
-
-### Design System
-
-Calm, content-first, minimal (inspired by modern AI apps + iOS 26 / Linear): near-black neutrals, one white primary action per screen, colour only when it means something. Defined in `src/index.css` `@theme` block (Tailwind v4 syntax):
-- **Copy**: plain words, short sentences, active voice. No em or en dashes, no exclamation marks, no contractions outside quotes. Ranges use a hyphen ("8-12 reps"), speeds use km/h.
-- **Font**: Geist Variable, self-hosted via `@fontsource-variable/geist` (imported in `main.tsx`; Latin subset precached by the PWA). `--font-sans`, `--font-display` and `--font-body` all map to Geist. Sentence case everywhere — no uppercase tracked eyebrows.
-- **Colors**: Dark theme only (`color-scheme: dark`). Surfaces: `bg-primary` (#0B0B0C page), `bg-card` (#151517), `bg-elevated` (#1C1C1F), `bg-input`. Fills: `fill` (white 6%), `fill-strong` (white 10%). Text: `text-primary/secondary/muted/dim` (dim = decorative/disabled only). Lines: `border`, `border-card`, `separator`. Accents carry meaning only: `accent-red` (#FF453A brand/live/destructive/PR), `accent-green` (#30D158 done/ready), `accent-orange` (#FF9F0A caution/recovering), `accent-yellow` (#FFD60A open workout/warnings), `accent-blue` (#0A84FF info/cardio).
-- **Elevation**: lighter solid surfaces + hairline borders. No decorative gradients, glows, or coloured shadows (charts may use area fills). Plain `bg-primary` background.
-- **Type classes**: `page-title` (28px/600, one per page), `section-title` (17px/600), `section-label` (13px/500 muted, sentence case), `section-caption` (13px muted), `stat-value` (tabular big number).
-- **Surface classes**: `surface-card` (flat card), `surface-card-muted` (barely-there), `hero-surface` (one elevated card), `sheet-surface` (modals/bottom sheets/popovers), `glass`/`floating-nav` (blurred translucent bars), `list-group` (grouped list; direct children get hairline separators).
-- **Controls**: `chip`/`chip-muted` (13px pills; active filter chip = solid white with dark text), `segmented-surface`/`segmented-active`, `interactive-row`, `input-shell`/`input-focus`, `touch-target` (44px min).
-- **Buttons (all pills)**: `btn-primary` (solid white, dark text — at most one per screen region), `btn-secondary`/`btn-ghost` (fill), `btn-tertiary` (text), `btn-danger` (red tint), `btn-icon` (44px round icon button).
-- **Shape**: cards `rounded-[1.25rem]`, inner elements `rounded-[0.875rem]`, buttons/chips `rounded-full`. Line icons at 1.75 stroke, no coloured icon tiles.
-- `card-glow-red|green|yellow` are thin inset status rings. Use Tailwind utilities with the tokens (e.g. `bg-bg-card`, `text-text-muted`) or the classes above.
 
 ### Routes
 
-| Path | Component | Notes |
-|------|-----------|-------|
-| `/` | Home | Suggested hero + compact quick-log rail, "Other lift days" drawer, "Done for Today" card, interactive calendar (month nav arrows, tap to log/undo/move, optional legend, future-day dots from rolling cycle, "Schedule ›" link to Progress), stats, muscle recovery, rest day suggestions, full-state backup/export, resume banner |
-| `/workout/:dayId` | Workout | Active session with full-workout and per-exercise Back Off controls; bottom nav hidden. `dayId=open` for freeform. Cardio/recovery days show activity suggestions + "Mark as Done" |
-| `/workout-summary` | WorkoutSummary | Post-workout summary screen |
-| `/progress` | Progress | Charts/Schedule toggle (deep-linkable via `location.state.tab`), muscle-group-categorized exercise picker, per-exercise charts (1RM, volume), color-coded PR dashboard, rolling cycle schedule |
-| `/exercises` | Exercises | Exercise management |
-| `/my-gym` | MyGym | Gym equipment management (toggle, CRUD custom items, bulk operations) |
-| `/history` | History | Past workouts with edit mode, cardio/recovery type badges |
-| `/history/:workoutId/edit` | HistoryEdit | Edit a past workout |
+| Path | Page | Notes |
+|------|------|-------|
+| `/` | Today | Body scan, today's session, "do something else", the next days, resume and done states |
+| `/plan` | Plan | The next 7 days with the reason for each |
+| `/workout/:dayId` | Workout | The logger. `open` is a free session. Cardio and rest IDs redirect to Today with that day open |
+| `/workout-summary` | WorkoutSummary | After finishing: records, walk, what is next |
+| `/progress` | Progress | Strength line, records, exercises, weekly sets. `?exercise=<id>` opens one exercise |
+| `/history` | History | Calendar, search, filters, view, move, delete, log a past day |
+| `/history/:workoutId/edit` | HistoryEdit | `new` creates a past workout |
+| `/setup` | Setup | Goal, lift days, body weight, theme, timer, backup |
+| `/exercises`, `/my-gym` | Exercises, MyGym | Manage exercises and equipment |
+
+### The coach (`lib/coach.ts`)
+
+`createCoach(input)` returns `week()`, `weekWith(choice)`, `rank()`, `build(dayId, mode, wanted)`, `buildFor(muscles)`, `suggest(ids)`, `muscles`, `easySignal()` and `cardioMinutes`. Use it through `useCoach()`.
+
+- **Volume** is counted in fractional sets: a hard set is 1 for each primary muscle and 0.5 for each secondary muscle. Warm-ups do not count.
+- **Targets** come from `coachMuscles` times the goal factor (`steady` 0.6, `growth` 1, `high` 1.4). A target never sits more than 2 sets above the four-week average (minimum 4), so volume climbs slowly.
+- **Recovery** is a rule of thumb: 1-4 days, longer after more sets and for large muscles. `heat` goes from 1 (just trained) to 0. States: `hot`, `warm`, `ready`, `cold` (8+ days), `new`.
+- **Which lift is next**: days are ranked by how long their main muscles have waited, how far they are from the weekly target and how recovered they are. The usual order settles ties. The same day waits at least about five days.
+- **Rest and cardio**: at least one full rest day in 7, a lighter day after 2 lift days in a row or once `liftDaysPerWeek` is reached. Intervals stay away from leg day.
+- **A session** starts from the program day with your swaps carried over (`getDefaultExerciseIds`). Exercises for a hot muscle are left out (with the reason, and "Add back"), sets are added where the week is short (within per-exercise and session caps), and one or two overdue small muscles are added, unless a day that is due soon trains them.
+- **Modes**: `full`, `short` (3-4 exercises), `easy` (2 sets each, about 10% lighter). `easySignal` suggests easy after 10+ days off or when at least half of the recent lifts went down.
+- Every change the coach makes carries a plain-word reason. Keep it that way.
+
+### Progressive overload (`lib/overload.ts`)
+
+- Decisions use the first working set only. Reach the top of the range: add weight. Miss the bottom by 1 rep: hold once, then drop. Miss by 2+: drop. Beat the top by 2+: larger jump, capped at 10%.
+- A layoff of 21+ days takes off 10%, 42+ days 20%.
+- `getNextSetAdvice` adapts the next set inside the workout when reps land far outside the range.
+- `needsWarmUpSet` skips the warm-up when an earlier exercise already worked the main muscle.
+- Effort: stop with about 1 rep left, last set to the last clean rep, barbell compounds stop 1-2 reps early. `toFailure` in the data means "working set".
+
+### The logger (`pages/Workout.tsx`)
+
+One exercise at a time. The rail at the top shows every set and opens the full list. The dock at the bottom holds weight, reps and one button: log, then next. Only sets with `completed` are saved on finish. The rest timer stores a deadline, so it stays right after the phone locks. Messages sit above the dock so they never cover controls. `expireStaleWorkout()` closes a session once its day has passed and saves what was logged.
+
+### Data and evidence
+
+The volume counts, targets and effort cues follow 2024-2026 reviews (Pelland et al. on weekly sets, the ACSM 2026 position stand, Refalo et al. on failure, Singer et al. on rest). Recovery days are not from a study. Do not present them as measured.
+
+## Design System
+
+"Heat": the body scan is the one coloured thing. Everything else is ink on a quiet surface. Defined in `src/index.css`:
+
+- **Colour means state only**: `hot` (just trained, destructive), `warm` (recovering), `good` (done, up), `cold`. Text on the page background uses the `*-ink` versions. No decorative colour, gradients, glows or icon tiles.
+- **Tokens**: `bg`, `panel`, `raised`, `ink`, `ink-2`, `ink-3`, `on-ink`, `line`, `fill`, `fill-2`. Light on `:root`, dark on `:root[data-theme="dark"]`. An inline script in `index.html` sets the theme before the first paint. Check both themes for every change.
+- **Type**: Saira variable (self-hosted subset in `src/assets`), wide for titles and numbers. `title`, `h2`, `meta`, `num`, `tnum`. Sentence case.
+- **Layout**: `page`, `section`, `rows`/`row` (hairline lists, not boxes), `panel` only when something must stand out, `sheet` (native `<dialog>`), `dock`, `tabs`. Max width 460px, safe areas respected.
+- **Controls**: one solid `btn` per screen, `btn quiet` for the rest, `link`, `icon-btn`, `segments`, `chip`, `switch`, `stepper`. Touch targets of 44px (40px minimum where space is tight).
+- **Copy**: plain words, short sentences, active voice. No em or en dashes, exclamation marks or contractions. Ranges use a hyphen ("8-12 reps"), speeds use km/h. Say why, not only what.
+- **Motion** is short CSS, off with `prefers-reduced-motion`.
+- **Accessibility**: WCAG AA contrast in both themes, colour never alone, all controls labelled.
+
+## Before you finish a change
+
+Run `npm run build`, `npm run lint` and `npm test`. Look at the screen at 320px and 390px wide, in light and dark.

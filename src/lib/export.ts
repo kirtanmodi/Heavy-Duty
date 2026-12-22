@@ -5,6 +5,8 @@ import type {
   ExerciseEntry,
   GymEquipmentProfile,
   ProgramId,
+  Theme,
+  TrainingGoal,
   WorkoutEntry,
 } from "../types";
 
@@ -35,6 +37,11 @@ export interface BackupSettingsState {
   restTimerSound: boolean;
   gymEquipment: GymEquipmentProfile;
   customGymEquipment: CustomGymEquipment[];
+  goal?: TrainingGoal;
+  liftDaysPerWeek?: number;
+  theme?: Theme;
+  bodyWeight?: number | null;
+  keepAwake?: boolean;
 }
 
 export interface BackupData {
@@ -89,23 +96,24 @@ export function exportJSON(
 }
 
 export function exportCSV(workouts: WorkoutEntry[]): void {
-  const rows: string[] = ["Date,Day,Type,Exercise,Set,Weight (kg),Reps,To Failure,Skipped"];
+  const rows: string[] = ["Date,Day,Type,Exercise,Set,Weight (kg),Reps,To Failure,Skipped,Cardio Minutes"];
 
   for (const w of workouts) {
     const dayType = w.dayType ?? "lift";
+    const minutes = w.cardioMinutes ? String(w.cardioMinutes) : "";
     if (w.exercises.length === 0) {
       // Cardio/recovery sessions with no exercises
-      rows.push(csvRow([w.date, w.day, dayType, "", "", "", "", "", ""]));
+      rows.push(csvRow([w.date, w.day, dayType, "", "", "", "", "", "", minutes]));
       continue;
     }
     for (const ex of w.exercises) {
       if (ex.skipped) {
-        rows.push(csvRow([w.date, w.day, dayType, ex.name, "", "", "", "", "Yes"]));
+        rows.push(csvRow([w.date, w.day, dayType, ex.name, "", "", "", "", "Yes", minutes]));
         continue;
       }
       for (let i = 0; i < ex.sets.length; i++) {
         const s = ex.sets[i];
-        rows.push(csvRow([w.date, w.day, dayType, ex.name, String(i + 1), String(s.weight), String(s.reps), s.toFailure ? "Yes" : "No", "No"]));
+        rows.push(csvRow([w.date, w.day, dayType, ex.name, String(i + 1), String(s.weight), String(s.reps), s.toFailure ? "Yes" : "No", "No", minutes]));
       }
     }
   }
@@ -164,6 +172,12 @@ function validateV2Backup(json: Record<string, unknown>): ValidatedBackup | null
         restTimerSound: asBoolean(settings.restTimerSound, true),
         gymEquipment: asBooleanRecord(settings.gymEquipment),
         customGymEquipment: settings.customGymEquipment as CustomGymEquipment[],
+        // Added later. A backup without them restores the defaults.
+        ...(settings.goal === "steady" || settings.goal === "growth" || settings.goal === "high" ? { goal: settings.goal } : {}),
+        ...(typeof settings.liftDaysPerWeek === "number" ? { liftDaysPerWeek: settings.liftDaysPerWeek } : {}),
+        ...(settings.theme === "auto" || settings.theme === "light" || settings.theme === "dark" ? { theme: settings.theme } : {}),
+        ...(typeof settings.bodyWeight === "number" ? { bodyWeight: settings.bodyWeight } : {}),
+        ...(typeof settings.keepAwake === "boolean" ? { keepAwake: settings.keepAwake } : {}),
       },
     },
   };

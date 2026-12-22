@@ -1,150 +1,92 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { PageLayout } from "../components/layout/PageLayout";
-import { getSessionTitle, POST_LIFT_WALK, programs } from "../data/programs";
-import { formatDayDate } from "../lib/dates";
-import { prefetchRoute } from "../lib/routePrefetch";
-import { calcProgress, calcStats, findPrevSession } from "../lib/stats";
+import { useMemo } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { BodyMap } from "../components/BodyMap";
+import { Icon, Page } from "../components/ui";
+import { useCoach } from "../hooks/useCoach";
+import { coachMuscles, countHardSets, entrySets, formatList, planDayLabel, type MuscleId } from "../lib/coach";
+import { getRecord } from "../lib/records";
+import { formatSet, resolveLogged } from "../lib/session";
+import { getMinutes, getTitle, getVolume } from "../lib/stats";
+import { useSettingsStore } from "../store/settingsStore";
 import { useWorkoutStore } from "../store/workoutStore";
-import type { ExerciseEntry } from "../types";
-
-function describeExercise(exercise: ExerciseEntry): string {
-  if (exercise.skipped) return "Skipped";
-  if (exercise.sets.length === 0) return "No sets logged";
-  const best = exercise.sets.reduce(
-    (top, s) => (s.weight * s.reps > top.weight * top.reps ? s : top),
-    exercise.sets[0],
-  );
-  const setLabel = `${exercise.sets.length} set${exercise.sets.length !== 1 ? "s" : ""}`;
-  return `${setLabel} · best ${best.weight > 0 ? `${best.weight}kg` : "BW"} × ${best.reps}`;
-}
+import { WalkLogger } from "./Today";
 
 export function WorkoutSummary() {
-  const navigate = useNavigate();
-  const lastWorkout = useWorkoutStore((s) => s.lastCompletedWorkout);
+  const workout = useWorkoutStore((s) => s.lastCompletedWorkout);
   const history = useWorkoutStore((s) => s.history);
+  const bodyWeight = useSettingsStore((s) => s.bodyWeight);
+  const coach = useCoach();
+  const data = useMemo(() => {
+    if (!workout) return null;
+    const before = history.filter((w) => w.id !== workout.id && w.date <= workout.date);
+    const done = workout.exercises.filter((e) => !e.skipped);
+    const records = done.flatMap((e) => {
+      const best = [...e.sets].sort((a, b) => b.weight * (1 + b.reps / 30) - a.weight * (1 + a.reps / 30) || b.reps - a.reps)[0];
+      const text = best && getRecord(e.id, best, before);
+      return text ? [{ name: e.name, text }] : [];
+    });
+    const sets = entrySets(workout, resolveLogged);
+    const look: Partial<Record<MuscleId, string>> = {};
+    for (const [id, n] of Object.entries(sets)) look[id as MuscleId] = n >= 1.5 ? "hot" : "warm";
+    const worked = coachMuscles.filter((m) => (sets[m.id] ?? 0) >= 1.5).sort((a, b) => sets[b.id]! - sets[a.id]!).slice(0, 3).map((m, i) => (i ? m.label.toLowerCase() : m.label));
+    return { done, records, look, worked, last: before.find((w) => w.dayId === workout.dayId && w.dayId !== "open"), hard: done.reduce((n, e) => n + countHardSets(e.sets), 0) };
+  }, [workout, history]);
 
-  useEffect(() => {
-    if (!lastWorkout) navigate("/", { replace: true });
-  }, [lastWorkout, navigate]);
-
-  useEffect(() => {
-    if (!lastWorkout) return;
-    prefetchRoute("/");
-    prefetchRoute("/history");
-  }, [lastWorkout]);
-
-  if (!lastWorkout) return null;
-
-  const stats = calcStats(lastWorkout);
-  const prev = findPrevSession(lastWorkout, history);
-  const progress = calcProgress(lastWorkout, prev);
-
-  // Compute duration
-  const duration = (() => {
-    if (!lastWorkout.startedAt) return null;
-    const start = new Date(lastWorkout.startedAt).getTime();
-    const end = new Date(lastWorkout.date).getTime();
-    const seconds = Math.floor((end - start) / 1000);
-    if (seconds < 60) return `${seconds}s`;
-    const m = Math.floor(seconds / 60);
-    return `${m} min`;
-  })();
+  if (!workout || !data) return <Navigate to="/" replace />;
+  const volume = getVolume(workout);
+  // Only compare sessions of about the same length
+  const lastSets = data.last?.exercises.reduce((n, e) => n + (e.skipped ? 0 : countHardSets(e.sets)), 0) ?? 0;
+  const lastVolume = data.last && Math.abs(lastSets - data.hard) <= 2 ? getVolume(data.last) : 0;
+  const minutes = getMinutes(workout);
+  const saved = history.find((w) => w.id === workout.id) ?? workout;
+  const next = coach.week()[1];
 
   return (
-    <PageLayout withBottomNavPadding={false} className="flex flex-col gap-6 overflow-x-clip!">
-      <header className="pt-6">
-        <h1 className="page-title">Workout complete</h1>
-        <p className="mt-2 text-text-secondary">{programs[0].days.find(d=>d.id===lastWorkout.dayId)?.focus??getSessionTitle(lastWorkout.day)} · {formatDayDate(lastWorkout.date)}{duration && " · "+duration}</p>
-      </header>
-      <section className="surface-card overflow-hidden rounded-[1.25rem]">
-        <div className="grid grid-cols-3 divide-x divide-separator py-4 text-center">
-          <div className="flex flex-col items-center gap-1.5 px-2">
-            <p className="stat-value text-[24px] text-text-primary">{stats.totalExercises}</p>
-            <p className="text-[12px] text-text-muted">Exercises</p>
-          </div>
-          <div className="flex flex-col items-center gap-1.5 px-2">
-            <p className="stat-value text-[24px] text-text-primary">{stats.totalSets}</p>
-            <p className="text-[12px] text-text-muted">Sets</p>
-          </div>
-          <div className="flex min-w-0 flex-col items-center gap-1.5 px-2">
-            <p className="stat-value max-w-full truncate text-[24px] text-text-primary">
-              {stats.totalVolume.toLocaleString()}
-              <span className="ml-0.5 text-[13px] font-medium tracking-normal text-text-muted">kg</span>
-            </p>
-            <p className="text-[12px] text-text-muted">Volume</p>
-          </div>
+    <Page bare>
+      <header className="flex items-start justify-between gap-4 pt-4">
+        <div>
+          <h1 className="title">{getTitle(workout)} done</h1>
+          <p className="mt-2 text-ink-2">{data.worked.length ? `${formatList(data.worked)} will recover over the next days. ` : ""}{bodyWeight ? `Aim for about ${Math.round(bodyWeight * 1.6)} g of protein today.` : "Eat enough protein and sleep well tonight."}</p>
         </div>
+        <div className="flex h-40 w-[146px] flex-none gap-1.5"><BodyMap view="front" look={data.look} label="Muscles you trained, front" /><BodyMap view="back" look={data.look} label="Muscles you trained, back" /></div>
+      </header>
 
-        {progress && (
-          <div className="flex items-center gap-3 border-t border-separator px-4 py-3">
-            <p className="min-w-0 flex-1 text-[13px] leading-snug text-text-secondary">
-              {progress.type === "same" ? "Volume matched last session" : "Volume vs. last session"}
-            </p>
-            <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium leading-tight tabular-nums ${
-                progress.type === "increase"
-                  ? "bg-accent-green/12 text-accent-green"
-                  : progress.type === "decrease"
-                    ? "bg-accent-orange/12 text-accent-orange"
-                    : "bg-fill text-text-secondary"
-              }`}
-            >
-              {progress.type === "increase" && "↑ "}
-              {progress.type === "decrease" && "↓ "}
-              {progress.type === "same" && "→ "}
-              {Math.abs(progress.volumePercent).toFixed(0)}%
-            </span>
-          </div>
-        )}
+      <dl className="grid grid-cols-3 gap-3">
+        {([[data.hard, "hard sets"], [minutes ?? data.done.length, minutes ? "minutes" : "exercises"], [volume >= 10000 ? `${(volume / 1000).toFixed(1)}k` : Math.round(volume).toLocaleString("en-US"), "kg lifted"]] as const).map(([value, name]) => (
+          <div key={name} className="flex flex-col-reverse"><dt className="meta">{name}</dt><dd className="num m-0 text-[34px] leading-tight">{value}</dd></div>
+        ))}
+      </dl>
+      {lastVolume > 0 && volume > 0 && Math.abs(volume / lastVolume - 1) >= 0.01 && (
+        <p className="-mt-6 text-ink-2">{Math.abs(Math.round((volume / lastVolume - 1) * 100))}% {volume > lastVolume ? "more" : "less"} weight moved than last time.</p>
+      )}
+
+      {data.records.length > 0 && (
+        <section className="section">
+          <h2 className="h2">{data.records.length === 1 ? "A new record" : `${data.records.length} new records`}</h2>
+          <div className="rows">{data.records.map((r) => <p key={r.name} className="row"><span className="text-good"><Icon name="up" /></span><span className="grow">{r.name}<span className="meta block">{r.text}</span></span></p>)}</div>
+        </section>
+      )}
+
+      {!saved.cardioMinutes
+        ? <WalkLogger onLog={(m) => useWorkoutStore.getState().setCardioMinutes(workout.id, m)} />
+        : <p className="flex items-center gap-2 text-good"><Icon name="check" />{saved.cardioMinutes} min walk added</p>}
+
+      <section className="section">
+        <h2 className="h2">What you did</h2>
+        <div className="rows">
+          {workout.exercises.map((e, i) => (
+            <div key={e.id + i} className="row"><span className="grow">{e.name}<span className="meta tnum block">{e.skipped ? "Skipped" : e.sets.map(formatSet).join(", ")}</span></span></div>
+          ))}
+        </div>
       </section>
 
-      {(lastWorkout.dayType ?? "lift") === "lift" && (
-        <details className="border-l-2 border-marker px-4">
-          <summary className="cursor-pointer font-medium">{POST_LIFT_WALK.title}</summary>
-          <p className="mt-2 text-sm text-text-secondary">{POST_LIFT_WALK.detail}</p>
-        </details>
+      {next && (
+        <section className="section">
+          <h2 className="h2">Next: {next.title.toLowerCase() === "rest" ? "rest" : next.title}</h2>
+          <p className="text-ink-2">{planDayLabel(next.offset, next.dateKey)}. {next.reason}</p>
+        </section>
       )}
-
-      {lastWorkout.exercises.length > 0 && (
-        <details className="list-group"><summary className="cursor-pointer p-4 text-ink">Exercise details</summary>
-          {lastWorkout.exercises.map((exercise, index) => (
-            <div key={`${exercise.id}-${index}`} className="flex min-h-[3.25rem] flex-col justify-center px-4 py-3">
-              <p
-                className={`truncate text-[15px] font-medium ${
-                  exercise.skipped ? "text-text-muted line-through" : "text-text-primary"
-                }`}
-              >
-                {exercise.name}
-              </p>
-              <p className="mt-0.5 text-[13px] tabular-nums text-text-muted">{describeExercise(exercise)}</p>
-            </div>
-          ))}
-        </details>
-      )}
-
-      <div className="sticky z-10 mt-auto" style={{ bottom: "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}>
-        <div className="flex flex-col gap-1 bg-bg-primary py-2">
-          <button
-            onClick={() => navigate("/",{replace:true})}
-            onMouseEnter={() => prefetchRoute("/")}
-            onFocus={() => prefetchRoute("/")}
-            onTouchStart={() => prefetchRoute("/")}
-            className="btn-primary w-full text-[15px]"
-          >
-            Done
-          </button>
-          <button
-            onClick={() => navigate("/history")}
-            onMouseEnter={() => prefetchRoute("/history")}
-            onFocus={() => prefetchRoute("/history")}
-            onTouchStart={() => prefetchRoute("/history")}
-            className="btn-tertiary w-full text-[15px]"
-          >
-            View history
-          </button>
-        </div>
-      </div>
-    </PageLayout>
+      <Link to="/" replace className="btn">Done</Link>
+    </Page>
   );
 }

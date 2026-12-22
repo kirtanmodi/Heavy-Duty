@@ -46,8 +46,11 @@ function getIncreasedWeight(weight: number, reps: number, repMax: number, target
   return roundWeight(weight + steps * increment)
 }
 
-/** Working sets per exercise, each taken to failure at the same weight */
+/** Working sets per exercise when the coach has not asked for more */
 export const WORKING_SETS_PER_EXERCISE = 2
+
+/** Seconds down, pause, up. Speed barely changes growth, so this is a guide for control. */
+export const DEFAULT_TEMPO = "3-0-1"
 
 /** Warm-up load as a fraction of working weight (Mentzer: last warm-up ~75%) */
 const WARMUP_LOAD_RATIO = 0.7
@@ -72,11 +75,11 @@ export function needsWarmUpSet(exercise: Exercise, earlierExercises: Exercise[])
 export function createMentzerSets(
   suggestion: OverloadSuggestion,
   exercise: Exercise,
-  options: { warmUp?: boolean } = {},
+  options: { warmUp?: boolean; workingSets?: number } = {},
 ): SetEntry[] {
   const workingWeight = suggestion.suggestedWeight ?? 0
-  const workingSets: SetEntry[] = Array.from({ length: WORKING_SETS_PER_EXERCISE }, () => (
-    { weight: workingWeight, reps: suggestion.suggestedReps, toFailure: true, tempo: "4-1-4" }
+  const workingSets: SetEntry[] = Array.from({ length: options.workingSets ?? WORKING_SETS_PER_EXERCISE }, () => (
+    { weight: workingWeight, reps: suggestion.suggestedReps, toFailure: true, tempo: DEFAULT_TEMPO }
   ))
   if (options.warmUp === false) return workingSets
 
@@ -87,9 +90,48 @@ export function createMentzerSets(
   const warmupReps = Math.max(3, Math.ceil(suggestion.suggestedReps / 2))
 
   return [
-    { weight: warmupWeight, reps: warmupReps, toFailure: false, tempo: "4-1-4" },
+    { weight: warmupWeight, reps: warmupReps, toFailure: false, tempo: DEFAULT_TEMPO },
     ...workingSets,
   ]
+}
+
+/** Effort cue. Growth needs hard sets, but every set to failure is not needed. */
+export function getEffortCue(exercise: Exercise, isLastSet: boolean): string {
+  if (exercise.type === 'compound' && exercise.equipment === 'barbell') return 'Stop with 1-2 clean reps left'
+  return isLastSet ? 'Last set. Go until no clean rep is left' : 'Stop with about 1 rep left'
+}
+
+export interface NextSetAdvice {
+  weight: number
+  reps: number
+  /** Set only when the weight changes, in plain words */
+  note?: string
+}
+
+/**
+ * What the next set should be, from the set just done. It keeps you inside the
+ * rep range: far below it the weight drops, far above it the weight goes up,
+ * anything else repeats the weight and expects about one rep less.
+ */
+export function getNextSetAdvice(exercise: Exercise, done: SetEntry): NextSetAdvice {
+  const [low, high] = exercise.repRange
+  const { weight, reps } = done
+  const same = { weight, reps: Math.max(low, Math.min(high, reps - 1)) }
+  if (weight <= 0 || reps <= 0) return { weight, reps: Math.max(1, Math.min(high, reps - 1)) }
+
+  const step = exercise.weightIncrement
+  // Epley estimate, less 3% for the fatigue one hard set leaves behind
+  const loadFor = (target: number) => (weight * (1 + reps / 30) * 0.97) / (1 + target / 30)
+  if (reps <= low - 2) {
+    const next = roundWeight(Math.max(0, Math.min(weight - step, Math.floor(loadFor(low) / step) * step)))
+    if (next <= 0) return same
+    return { weight: next, reps: low, note: `You got ${reps} reps, so the next set is ${next} kg. That keeps you at ${low}-${high}.` }
+  }
+  if (reps >= high + 2) {
+    const next = roundWeight(Math.max(weight + step, Math.min(weight * (1 + MAX_JUMP_RATIO), Math.floor(loadFor(low) / step) * step)))
+    return { weight: next, reps: low, note: `You got ${reps} reps, so the next set is ${next} kg. The weight was too light.` }
+  }
+  return same
 }
 
 export function backOffSetsByOneStep(sets: SetEntry[], exercise: Exercise): SetEntry[] {
@@ -127,7 +169,7 @@ function applyLayoffReduction(
   const weeks = Math.floor(daysSinceLast / 7)
   const [repMin] = exercise.repRange
   return {
-    message: `It has been ${weeks} weeks since you did this. Start lighter at ${newWeight}kg (${Math.round((1 - newWeight / weight) * 100)}% less) and aim for ${repMin}+ reps with clean form. Progress starts again from here.`,
+    message: `It has been ${weeks} weeks since you did this. Start lighter at ${newWeight} kg (${Math.round((1 - newWeight / weight) * 100)}% less) and aim for ${repMin}+ reps with clean form. Progress starts again from here.`,
     suggestedWeight: newWeight,
     suggestedReps: repMin,
     type: 'decrease',
@@ -183,7 +225,7 @@ function getBaseSuggestion(
       }
     }
     return {
-      message: `Your working set was not logged last time. Repeat ${weight > 0 ? `${weight}kg` : 'bodyweight'} and aim for ${repMin}-${repMax} reps.`,
+      message: `Your working set was not logged last time. Repeat ${weight > 0 ? `${weight} kg` : 'bodyweight'} and aim for ${repMin}-${repMax} reps.`,
       suggestedWeight: weight,
       suggestedReps: repMin,
       type: 'maintain',
@@ -198,7 +240,7 @@ function getBaseSuggestion(
   const anyBelowBottom = workingSets.some(s => s.reps < repMin)
   const lastMaxReps = Math.max(...workingSets.map(s => s.reps))
   const lastMinReps = Math.min(...workingSets.map(s => s.reps))
-  const lastLine = `Last time your first working set was ${lastMaxReps} reps${lastWeight > 0 ? ` at ${lastWeight}kg` : ''}.`
+  const lastLine = `Last time your first working set was ${lastMaxReps} reps${lastWeight > 0 ? ` at ${lastWeight} kg` : ''}.`
 
   const isBodyweightOnly = isBodyweight && lastWeight === 0
 
@@ -225,8 +267,8 @@ function getBaseSuggestion(
     const added = roundWeight(newWeight - lastWeight)
     return {
       message: clearlyOver
-        ? `${lastLine} That is ${lastMinReps - repMax} past the top of ${repMin}-${repMax}, so the weight was too light. Add ${added}kg and aim for ${targetReps} reps.`
-        : `${lastLine} That reaches the top of ${repMin}-${repMax}, so add ${added}kg and start at ${repMin} reps.`,
+        ? `${lastLine} That is ${lastMinReps - repMax} past the top of ${repMin}-${repMax}, so the weight was too light. Add ${added} kg and aim for ${targetReps} reps.`
+        : `${lastLine} That reaches the top of ${repMin}-${repMax}, so add ${added} kg and start at ${repMin} reps.`,
       suggestedWeight: newWeight,
       suggestedReps: targetReps,
       type: 'increase',
@@ -248,7 +290,7 @@ function getBaseSuggestion(
     const missedBefore = sameWeightHistory.length > 0 && sameWeightHistory[0].some(s => s.reps < repMin)
     if (shortBy < 2 && !missedBefore) {
       return {
-        message: `${lastLine} That is ${shortBy} short of ${repMin}, which can be an off day. Repeat ${lastWeight}kg and aim for ${repMin}. If you miss again, the weight drops.`,
+        message: `${lastLine} That is ${shortBy} short of ${repMin}, which can be an off day. Repeat ${lastWeight} kg and aim for ${repMin}. If you miss again, the weight drops.`,
         suggestedWeight: lastWeight,
         suggestedReps: repMin,
         type: 'maintain',
@@ -259,7 +301,7 @@ function getBaseSuggestion(
       ? `That is below ${repMin} for the second session in a row`
       : `That is well below ${repMin}-${repMax}`
     return {
-      message: `${lastLine} ${reason}, so drop to ${dropWeight}kg and rebuild with good form.`,
+      message: `${lastLine} ${reason}, so drop to ${dropWeight} kg and rebuild with good form.`,
       suggestedWeight: dropWeight,
       suggestedReps: repMin,
       type: 'decrease',
@@ -268,12 +310,12 @@ function getBaseSuggestion(
 
   const targetReps = Math.min(lastMaxReps + 1, repMax)
 
-  // Stall: same weight for 3 sessions with no rep gain. Mentzer's prescription
-  // is more recovery between sessions, not more sets.
+  // Stall: same weight for 3 sessions with no rep gain. The coach already adds
+  // sets for muscles under their weekly target, so the note covers the rest.
   const stalled = sameWeightHistory.length >= 2
     && sameWeightHistory.slice(0, 2).every(sets => Math.max(...sets.map(s => s.reps)) >= lastMaxReps)
   const stallNote = stalled
-    ? ' No rep gain in 3 sessions. Add an extra rest day before this workout.'
+    ? ' No rep gain in 3 sessions. Check your sleep and food, or swap this exercise.'
     : ''
 
   if (isBodyweightOnly) {
@@ -286,7 +328,7 @@ function getBaseSuggestion(
   }
 
   return {
-    message: `${lastLine} Keep ${lastWeight}kg and aim for ${targetReps} reps, one more than last time.${stallNote}`,
+    message: `${lastLine} Keep ${lastWeight} kg and aim for ${targetReps} reps, one more than last time.${stallNote}`,
     suggestedWeight: lastWeight,
     suggestedReps: targetReps,
     type: 'maintain',

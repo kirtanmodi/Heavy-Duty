@@ -1,45 +1,28 @@
-import type { SetEntry, WorkoutEntry } from '../types'
+import type { SetEntry, WorkoutEntry } from "../types";
+import { estimate1RM } from "./charts";
 
-export interface PRCheck {
-  isWeightPR: boolean
-  isRepsPR: boolean
-  isVolumePR: boolean
-  previousBest: { weight: number; reps: number; volume: number }
-}
-
-export function checkPR(exerciseId: string, currentSet: SetEntry, history: WorkoutEntry[]): PRCheck {
-  let maxWeight = 0
-  let maxReps = 0
-  let maxVolume = 0
-
-  for (const w of history) {
-    const ex = w.exercises.find(e => e.id === exerciseId)
-    if (!ex) continue
-    for (const s of ex.sets) {
-      if (s.weight > maxWeight) maxWeight = s.weight
-      if (s.reps > maxReps) maxReps = s.reps
-      const vol = s.weight * s.reps
-      if (vol > maxVolume) maxVolume = vol
+/**
+ * Is this set a new best for the exercise? Heavier than ever, or stronger by
+ * estimated one-rep max. For bodyweight work, more reps than ever. A first
+ * session is not a record, there is nothing to beat yet.
+ */
+export function getRecord(exerciseId: string, set: Pick<SetEntry, "weight" | "reps">, history: WorkoutEntry[]): string | null {
+  if (set.reps <= 0) return null;
+  let maxWeight = 0;
+  let maxStrength = 0;
+  let maxReps = 0;
+  for (const workout of history) {
+    for (const entry of workout.exercises) {
+      if (entry.id !== exerciseId || entry.skipped) continue;
+      for (const s of entry.sets) {
+        if (s.reps <= 0) continue;
+        maxWeight = Math.max(maxWeight, s.weight);
+        maxStrength = Math.max(maxStrength, estimate1RM(s.weight, s.reps));
+        maxReps = Math.max(maxReps, s.reps);
+      }
     }
   }
-
-  const currentVolume = currentSet.weight * currentSet.reps
-
-  return {
-    isWeightPR: currentSet.weight > maxWeight && maxWeight > 0,
-    isRepsPR: currentSet.reps > maxReps && maxReps > 0,
-    isVolumePR: currentVolume > maxVolume && maxVolume > 0,
-    previousBest: { weight: maxWeight, reps: maxReps, volume: maxVolume },
-  }
-}
-
-export function hasPR(pr: PRCheck): boolean {
-  return pr.isWeightPR || pr.isRepsPR || pr.isVolumePR
-}
-
-export function getPRLabel(pr: PRCheck): string {
-  if (pr.isWeightPR) return 'Weight PR'
-  if (pr.isVolumePR) return 'Volume PR'
-  if (pr.isRepsPR) return 'Reps PR'
-  return ''
+  if (set.weight <= 0) return maxWeight === 0 && maxReps > 0 && set.reps > maxReps ? `Most reps yet: ${set.reps}` : null;
+  if (maxWeight > 0 && set.weight > maxWeight) return `Heaviest yet: ${set.weight} kg`;
+  return maxStrength > 0 && estimate1RM(set.weight, set.reps) > maxStrength ? `Strongest set yet: ${set.weight} kg × ${set.reps}` : null;
 }

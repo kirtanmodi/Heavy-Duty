@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import type { WorkoutEntry, ExerciseEntry, DayType, SetEntry } from "../types";
 import { createSessionIso, daysSinceIsoDate, formatDateKey, getIsoDateKey } from "../lib/dates";
 
@@ -9,6 +9,8 @@ export interface ActiveWorkoutState {
   program: string;
   exercises: ExerciseEntry[];
   startedAt: string;
+  /** Which version of the session was started. Missing in older saved sessions. */
+  mode?: "full" | "short" | "easy";
 }
 
 interface WorkoutState {
@@ -16,14 +18,13 @@ interface WorkoutState {
   activeWorkout: ActiveWorkoutState | null;
   lastCompletedWorkout: WorkoutEntry | null;
 
-  startWorkout: (dayId: string, dayName: string, program: string, exercises: ExerciseEntry[]) => void;
+  startWorkout: (dayId: string, dayName: string, program: string, exercises: ExerciseEntry[], mode?: ActiveWorkoutState["mode"]) => void;
   updateExercise: (exerciseIndex: number, exercise: ExerciseEntry) => void;
   reorderExercises: (exercises: ExerciseEntry[]) => void;
   replaceActiveWorkoutExercises: (exercises: ExerciseEntry[]) => void;
   finishWorkout: (scope?: "checked" | "all") => boolean;
   cancelWorkout: () => void;
   expireStaleWorkout: () => void;
-  addExerciseToWorkout: (exercise: ExerciseEntry) => void;
   insertExerciseAtIndex: (exercise: ExerciseEntry, index: number) => void;
   removeExerciseFromWorkout: (exerciseIndex: number) => void;
   skipExercise: (exerciseIndex: number) => void;
@@ -37,9 +38,13 @@ interface WorkoutState {
     dayType: DayType,
     activityName?: string,
     dateKey?: string,
+    cardioMinutes?: number,
   ) => boolean;
+  /** Adds or changes the cardio minutes of a logged day (the walk after a lift) */
+  setCardioMinutes: (workoutId: string, minutes: number) => void;
+  /** Adds a session for a past day. False when that day already has one. */
+  addHistoryEntry: (entry: WorkoutEntry) => boolean;
   deleteHistoryEntry: (workoutId: string) => void;
-  importHistory: (workouts: WorkoutEntry[]) => void;
   restoreState: (state: {
     history: WorkoutEntry[];
     activeWorkout: ActiveWorkoutState | null;
@@ -74,6 +79,26 @@ function recordedExercises(entries: ExerciseEntry[], includeAll = false): Exerci
   });
 }
 
+type SavedState = Pick<WorkoutState, "history" | "activeWorkout" | "lastCompletedWorkout">;
+
+/**
+ * Same key and same JSON as before. The only difference is speed: every tap on a
+ * weight used to turn the whole history into text again. History only changes
+ * when a session is saved or edited, so its text is kept and reused.
+ */
+let savedHistory: { value: WorkoutEntry[]; json: string } | null = null;
+const storage: PersistStorage<SavedState> = {
+  getItem: (name) => {
+    const text = localStorage.getItem(name);
+    return text ? (JSON.parse(text) as StorageValue<SavedState>) : null;
+  },
+  setItem: (name, { state, version }) => {
+    if (savedHistory?.value !== state.history) savedHistory = { value: state.history, json: JSON.stringify(state.history) };
+    localStorage.setItem(name, `{"state":{"history":${savedHistory.json},"activeWorkout":${JSON.stringify(state.activeWorkout)},"lastCompletedWorkout":${JSON.stringify(state.lastCompletedWorkout)}},"version":${version ?? 0}}`);
+  },
+  removeItem: (name) => localStorage.removeItem(name),
+};
+
 export const useWorkoutStore = create<WorkoutState>()(
   persist(
     (set, get) => ({
@@ -81,7 +106,7 @@ export const useWorkoutStore = create<WorkoutState>()(
       activeWorkout: null,
       lastCompletedWorkout: null,
 
-      startWorkout: (dayId, dayName, program, exercises) =>
+      startWorkout: (dayId, dayName, program, exercises, mode) =>
         set({
           activeWorkout: {
             dayId,
@@ -89,6 +114,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             program,
             exercises,
             startedAt: new Date().toISOString(),
+            ...(mode && mode !== "full" ? { mode } : {}),
           },
         }),
 
@@ -168,12 +194,6 @@ export const useWorkoutStore = create<WorkoutState>()(
         }));
       },
 
-      addExerciseToWorkout: (exercise) => {
-        const active = get().activeWorkout;
-        if (!active) return;
-        set({ activeWorkout: { ...active, exercises: [...active.exercises, exercise] } });
-      },
-
       insertExerciseAtIndex: (exercise, index) => {
         const active = get().activeWorkout;
         if (!active) return;
@@ -222,7 +242,7 @@ export const useWorkoutStore = create<WorkoutState>()(
         return true;
       },
 
-      logCardioSession: (dayId, dayName, program, dayType, activityName?, dateKey?) => {
+      logCardioSession: (dayId, dayName, program, dayType, activityName?, dateKey?, cardioMinutes?) => {
         const sessionDateKey = dateKey ?? formatDateKey(new Date());
         if (hasWorkoutOnDate(get().history, sessionDateKey)) return false;
         const entry: WorkoutEntry = {
@@ -233,6 +253,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           dayId,
           dayType,
           ...(activityName ? { activityName } : {}),
+          ...(cardioMinutes ? { cardioMinutes } : {}),
           exercises: [],
         };
         set((state) => ({
@@ -241,13 +262,29 @@ export const useWorkoutStore = create<WorkoutState>()(
         return true;
       },
 
+      setCardioMinutes: (workoutId, minutes) => {
+        const apply = (w: WorkoutEntry): WorkoutEntry => {
+          const { cardioMinutes: _old, ...rest } = w;
+          void _old;
+          return minutes > 0 ? { ...rest, cardioMinutes: minutes } : rest;
+        };
+        set((state) => ({
+          history: state.history.map((w) => (w.id === workoutId ? apply(w) : w)),
+          lastCompletedWorkout: state.lastCompletedWorkout?.id === workoutId ? apply(state.lastCompletedWorkout) : state.lastCompletedWorkout,
+        }));
+      },
+
+      addHistoryEntry: (entry) => {
+        if (hasWorkoutOnDate(get().history, getIsoDateKey(entry.date))) return false;
+        set((state) => ({ history: sortHistory([entry, ...state.history]) }));
+        return true;
+      },
+
       deleteHistoryEntry: (workoutId) => {
         set((state) => ({
           history: state.history.filter((w) => w.id !== workoutId),
         }));
       },
-
-      importHistory: (workouts) => set({ history: sortHistory(workouts) }),
 
       restoreState: (state) =>
         set({
@@ -258,13 +295,9 @@ export const useWorkoutStore = create<WorkoutState>()(
 
       clearAll: () => set({ history: [], activeWorkout: null, lastCompletedWorkout: null }),
     }),
-    { name: "hd_workouts" },
+    { name: "hd_workouts", storage },
   ),
 );
-
-export function getExerciseHistory(exerciseId: string, history: WorkoutEntry[], limit = 8): WorkoutEntry[] {
-  return history.filter((w) => w.exercises.some((e) => e.id === exerciseId && !e.skipped)).slice(0, limit);
-}
 
 export function getLastSets(exerciseId: string, history: WorkoutEntry[]) {
   for (const workout of history) {
@@ -285,7 +318,7 @@ export function getRecentSessionSets(exerciseId: string, history: WorkoutEntry[]
   return sessions
 }
 
-export function getExerciseLastDoneDate(exerciseId: string, history: WorkoutEntry[]): string | null {
+function getExerciseLastDoneDate(exerciseId: string, history: WorkoutEntry[]): string | null {
   for (const workout of history) {
     const ex = workout.exercises.find((e) => e.id === exerciseId);
     if (ex && !ex.skipped) return workout.date;

@@ -59,6 +59,8 @@ export interface WorkoutEntry {
   dayType?: DayType;
   activityName?: string;
   startedAt?: string;
+  /** Cardio done that day, in minutes. On a lift day this is the walk afterwards. */
+  cardioMinutes?: number;
   exercises: ExerciseEntry[];
 }
 
@@ -84,6 +86,11 @@ export interface Program {
   days: ProgramDay[];
   recommended?: boolean;
 }
+
+/** How much weekly volume the coach aims for */
+export type TrainingGoal = "steady" | "growth" | "high";
+
+export type Theme = "auto" | "light" | "dark";
 
 export type ProgramId = "heavy-duty-complete";
 

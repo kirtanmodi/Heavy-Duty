@@ -1,162 +1,128 @@
-import {useRef, useState, type ChangeEvent} from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
-import { Icon } from "../components/Notes";
-import {PageLayout} from "../components/layout/PageLayout";
-import {exportJSON, exportCSV, validateImport} from "../lib/export";
-import {useExerciseStore} from "../store/exerciseStore";
-import {useSettingsStore} from "../store/settingsStore";
-import {useWorkoutStore} from "../store/workoutStore";
+import { Icon, Page, Segments, Sheet, SubHeader, SwitchRow, Toast } from "../components/ui";
+import { goals } from "../lib/coach";
+import { formatRelativeDate } from "../lib/dates";
+import { exportCSV, exportJSON, validateImport, type ValidatedBackup } from "../lib/export";
+import { useInstall } from "../lib/install";
+import { useExerciseStore } from "../store/exerciseStore";
+import { useSettingsStore } from "../store/settingsStore";
+import { useWorkoutStore } from "../store/workoutStore";
+import type { Theme } from "../types";
 
-const iconProps = {
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.75,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  className: "h-4 w-4 shrink-0",
-  "aria-hidden": true,
-} as const;
+function saveBackup() {
+  const { history, activeWorkout, lastCompletedWorkout } = useWorkoutStore.getState();
+  const { customExercises, nameOverrides, removedIds, weightMode, equipmentOverride } = useExerciseStore.getState();
+  const { activeProgram, restTimerSeconds, autoStartTimer, restTimerSound, gymEquipment, customGymEquipment, goal, liftDaysPerWeek, theme, bodyWeight, keepAwake, updateSettings } = useSettingsStore.getState();
+  exportJSON(
+    { history, activeWorkout, lastCompletedWorkout },
+    { customExercises, nameOverrides, removedIds, weightMode, equipmentOverride },
+    { activeProgram, restTimerSeconds, autoStartTimer, restTimerSound, gymEquipment, customGymEquipment, goal, liftDaysPerWeek, theme, bodyWeight, keepAwake },
+  );
+  updateSettings({ lastBackupAt: new Date().toISOString() });
+}
 
+function restore({ backup }: ValidatedBackup) {
+  useWorkoutStore.getState().clearAll();
+  useExerciseStore.getState().clearAll();
+  useSettingsStore.getState().clearAll();
+  useWorkoutStore.getState().restoreState(backup.workout);
+  useExerciseStore.getState().restoreState(backup.exercises);
+  useSettingsStore.getState().restoreState(backup.settings);
+}
 
-export default function Setup(){
-  const history = useWorkoutStore(s => s.history);
-  const {autoStartTimer, restTimerSound, setAutoStartTimer, setRestTimerSound} = useSettingsStore();
-  const [dataExpanded, setDataExpanded] = useState(false);
-  const [importMsg, setImportMsg] = useState<string | null>(null);
-  const importMessageTone = importMsg?.includes("restored") ? "text-accent-green" : "text-accent-orange";
-  const fileRef=useRef<HTMLInputElement>(null);
-  const handleExportJSON = () => {
-    const workoutState = useWorkoutStore.getState();
-    const exState = useExerciseStore.getState();
-    const stState = useSettingsStore.getState();
-    exportJSON({
-      history: workoutState.history,
-      activeWorkout: workoutState.activeWorkout,
-      lastCompletedWorkout: workoutState.lastCompletedWorkout,
-    }, {
-      customExercises: exState.customExercises,
-      nameOverrides: exState.nameOverrides,
-      removedIds: exState.removedIds,
-      weightMode: exState.weightMode,
-      equipmentOverride: exState.equipmentOverride,
-    }, {
-      activeProgram: stState.activeProgram,
-      restTimerSeconds: stState.restTimerSeconds,
-      autoStartTimer: stState.autoStartTimer,
-      restTimerSound: stState.restTimerSound,
-      gymEquipment: stState.gymEquipment,
-      customGymEquipment: stState.customGymEquipment,
-    });
+export function Setup() {
+  const count = useWorkoutStore((s) => s.history.length);
+  const { goal, theme, bodyWeight, lastBackupAt, keepAwake, updateSettings, autoStartTimer, restTimerSound, setAutoStartTimer, setRestTimerSound } = useSettingsStore();
+  const { way, install } = useInstall();
+  const file = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<ValidatedBackup | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const readFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    try {
+      const parsed = input.files?.[0] && validateImport(JSON.parse(await input.files[0].text()));
+      if (parsed) setPending(parsed);
+      else setMessage("This is not a Heavy Duty backup file.");
+    } catch {
+      setMessage("The app could not read this file.");
+    }
+    input.value = "";
   };
 
-  const handleExportCSV = () => exportCSV(history);
+  return (
+    <Page>
+      <SubHeader to="/" back="Today" title="Setup" />
 
-  const handleImport = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const json = JSON.parse(reader.result as string);
-        const parsed = validateImport(json);
-        if (!parsed) {
-          setImportMsg("This is not a valid backup file.");
-          return;
-        }
-        if(!window.confirm("Replace workouts, exercises and settings on this device with this backup?")) return;
-        const workoutStore = useWorkoutStore.getState();
-        const exerciseStore = useExerciseStore.getState();
-        const settingsStore = useSettingsStore.getState();
+      <section className="rows -mt-3">
+        <Link className="row" to="/plan"><Icon name="plan" /><span className="grow">Goal and lift days</span><span className="text-ink-3">{goals[goal].label}</span><Icon name="right" size={18} /></Link>
+        <Link className="row" to="/exercises"><Icon name="lift" /><span className="grow">Exercises</span><Icon name="right" size={18} /></Link>
+        <Link className="row" to="/my-gym"><Icon name="gym" /><span className="grow">My gym</span><Icon name="right" size={18} /></Link>
+      </section>
 
-        workoutStore.clearAll();
-        exerciseStore.clearAll();
-        settingsStore.clearAll();
+      <section className="section">
+        <h2 className="h2">Body weight</h2>
+        <label className="relative">
+          <span className="sr-only">Body weight in kg</span>
+          <input type="number" inputMode="decimal" step="any" min={0} className="field tnum" placeholder="Your weight" defaultValue={bodyWeight ?? ""}
+            onChange={(e) => { const kg = parseFloat(e.target.value); updateSettings({ bodyWeight: kg >= 30 && kg <= 300 ? kg : null }); }} />
+          <span className="meta pointer-events-none absolute inset-y-0 right-4 flex items-center">kg</span>
+        </label>
+        <p className="text-ink-2">{bodyWeight ? <>Eat about <b className="font-semibold text-ink">{Math.round(bodyWeight * 1.6)} g of protein</b> a day. That is 1.6 g for each kg. Studies show little extra growth above it.</> : "Add it to see how much protein helps you grow. It stays on this device."}</p>
+      </section>
 
-        workoutStore.restoreState(parsed.backup.workout);
-        exerciseStore.restoreState(parsed.backup.exercises);
-        settingsStore.restoreState(parsed.backup.settings);
+      <section className="section">
+        <h2 className="h2">Look</h2>
+        <Segments label="Look" value={theme} onChange={(value: Theme) => updateSettings({ theme: value })} options={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+      </section>
 
-        setImportMsg(
-          parsed.sourceVersion === 1
-            ? "Old backup restored. Settings it did not have are back to their defaults."
-            : "Backup restored. It replaced the data on this device.",
-        );
-      } catch {
-        setImportMsg("Could not read this file.");
-      }
-    };
-    reader.onerror = () => setImportMsg("Could not read this file.");
-    reader.readAsText(file);
-    e.target.value = "";
-  };
-
-
-return <PageLayout className="flex flex-col gap-7">
-  <header className="px-1 pt-2"><h1 className="page-title">Setup</h1></header>
-  <section className="list-group px-4">
-    <Link className="note-line" to="/exercises"><Icon name="lift"/>Exercises<Icon name="right" size={18}/></Link>
-    <Link className="note-line" to="/my-gym"><Icon name="gym"/>My Gym<Icon name="right" size={18}/></Link>
-  </section>
-  <section className="flex flex-col gap-2.5">
-    <h2 className="section-label px-1">Rest timer</h2>
-    <div className="list-group px-4">
-      <button role="switch" aria-checked={autoStartTimer} onClick={()=>setAutoStartTimer(!autoStartTimer)} className="note-line">Start after each set<span className="switch" /></button>
-      <button role="switch" aria-checked={restTimerSound} onClick={()=>setRestTimerSound(!restTimerSound)} className="note-line">Sound<span className="switch"/></button>
-    </div>
-  </section>
-  <section className="flex flex-col gap-2.5">
-    <h2 className="section-label px-1">Your data</h2>
-        <div className="list-group">
-          <button
-            onClick={handleExportJSON}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-          >
-            <svg {...iconProps} className="h-[1.125rem] w-[1.125rem] shrink-0 text-text-muted">
-              <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" />
-            </svg>
-            <span className="flex-1 text-[15px] text-text-primary">Export backup</span>
-            <span className="text-[13px] text-text-muted">JSON</span>
-          </button>
-          <button
-            onClick={handleExportCSV}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-          >
-            <svg {...iconProps} className="h-[1.125rem] w-[1.125rem] shrink-0 text-text-muted">
-              <path d="M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9" />
-            </svg>
-            <span className="flex-1 text-[15px] text-text-primary">Export history</span>
-            <span className="text-[13px] text-text-muted">CSV</span>
-          </button>
-          <button
-            onClick={() => setDataExpanded((value) => !value)}
-            aria-expanded={dataExpanded}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-3 text-left active:bg-fill"
-          >
-            <svg {...iconProps} className="h-[1.125rem] w-[1.125rem] shrink-0 text-text-muted">
-              <path d="M4 12a8 8 0 1 0 2.35-5.65L4 8.7M4 4v4.7h4.7" />
-            </svg>
-            <span className="flex-1 text-[15px] text-text-primary">Restore from backup</span>
-            <Icon name={dataExpanded ? "down" : "right"} size={18}/>
-          </button>
-
-          {dataExpanded && (
-            <div className="flex flex-col gap-3 px-4 py-4 animate-fade-in">
-              <p className="text-[13px] leading-relaxed text-text-secondary">
-                Restoring a JSON backup replaces your current history, settings, and any in-progress workout on this
-                device.
-              </p>
-              <button onClick={() => fileRef.current?.click()} className="btn-danger w-full text-[15px]">
-                Choose backup file
-              </button>
-              <input ref={fileRef} type="file" accept=".json" onChange={handleImport} className="hidden" />
-              {importMsg && <p className={`text-center text-[13px] ${importMessageTone}`}>{importMsg}</p>}
-            </div>
-          )}
+      <section>
+        <h2 className="h2">During a workout</h2>
+        <div className="rows">
+          <SwitchRow label="Start the rest timer after each set" checked={autoStartTimer} onChange={setAutoStartTimer} />
+          <SwitchRow label="Sound when rest is over" checked={restTimerSound} onChange={setRestTimerSound} />
+          <SwitchRow label="Keep the screen on" checked={keepAwake} onChange={(value) => updateSettings({ keepAwake: value })} />
         </div>
       </section>
 
+      <section>
+        <h2 className="h2">Your data</h2>
+        <p className="meta mt-1">{count} {count === 1 ? "session is" : "sessions are"} saved on this device only. {lastBackupAt ? `Last backup: ${formatRelativeDate(lastBackupAt).toLowerCase()}.` : "Save a backup now and then."}</p>
+        <div className="rows mt-1">
+          <button className="row" onClick={() => { saveBackup(); setMessage("Backup saved to your downloads."); }}><Icon name="save" /><span className="grow">Save a backup</span></button>
+          <button className="row" onClick={() => file.current?.click()}><Icon name="restore" /><span className="grow">Restore a backup</span></button>
+          <button className="row" onClick={() => exportCSV(useWorkoutStore.getState().history)}><Icon name="list" /><span className="grow">Export for a spreadsheet</span></button>
+          {count > 0 && <button className="row text-hot" onClick={() => setClearing(true)}><Icon name="trash" /><span className="grow">Delete all sessions</span></button>}
+        </div>
+        <input ref={file} type="file" accept=".json,application/json" onChange={readFile} hidden aria-label="Backup file" />
+      </section>
 
-  <p className="px-1 text-sm text-text-muted">Saved on this device only · {history.length} {history.length === 1 ? "session" : "sessions"}</p>
-</PageLayout>
+      {way && (
+        <section className="section">
+          <h2 className="h2">Install the app</h2>
+          {way === "button"
+            ? <button className="btn quiet" onClick={() => void install()}>Add to home screen</button>
+            : <p className="text-ink-2">In Safari, tap the share button, then "Add to Home Screen". It opens full screen and works without internet.</p>}
+        </section>
+      )}
+
+      {pending && (
+        <Sheet title="Replace everything on this device?" onClose={() => setPending(null)}>
+          <p className="text-ink-2">The backup from {formatRelativeDate(pending.backup.exportedAt).toLowerCase()} has {pending.backup.workout.history.length} sessions. This device has {count}. The backup replaces your sessions, exercises and settings.</p>
+          <button className="btn danger" onClick={() => { restore(pending); setPending(null); setMessage("Backup restored."); }}>Replace with the backup</button>
+          <button className="btn quiet" onClick={() => setPending(null)}>Keep what is here</button>
+        </Sheet>
+      )}
+      {clearing && (
+        <Sheet title={`Delete all ${count} sessions?`} onClose={() => setClearing(false)}>
+          <p className="text-ink-2">You cannot undo this. Save a backup first if you may want them again.</p>
+          <button className="btn quiet" onClick={() => { saveBackup(); setMessage("Backup saved to your downloads."); }}>Save a backup first</button>
+          <button className="btn danger" onClick={() => { useWorkoutStore.getState().clearAll(); setClearing(false); setMessage("All sessions deleted."); }}>Delete all sessions</button>
+        </Sheet>
+      )}
+      {message && <Toast key={message} onClose={() => setMessage(null)}>{message}</Toast>}
+    </Page>
+  );
 }

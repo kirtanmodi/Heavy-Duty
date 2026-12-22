@@ -1,68 +1,24 @@
-const homePageImport = () => import("../pages/Home");
-const workoutPageImport = () => import("../pages/Workout");
-const workoutSummaryPageImport = () => import("../pages/WorkoutSummary");
-const progressPageImport = () => import("../pages/Progress");
-const exercisesPageImport = () => import("../pages/Exercises");
-const myGymPageImport = () => import("../pages/MyGym");
-const historyPageImport = () => import("../pages/History");
-const historyEditPageImport = () => import("../pages/HistoryEdit");
+import { lazy, type ComponentType } from "react";
 
-export const loadHomePage = () => homePageImport().then((module) => ({ default: module.Home }));
-export const loadWorkoutPage = () => workoutPageImport().then((module) => ({ default: module.Workout }));
-export const loadWorkoutSummaryPage = () =>
-  workoutSummaryPageImport().then((module) => ({ default: module.WorkoutSummary }));
-export const loadProgressPage = () => progressPageImport().then((module) => ({ default: module.Progress }));
-export const loadExercisesPage = () => exercisesPageImport().then((module) => ({ default: module.Exercises }));
-export const loadMyGymPage = () => myGymPageImport().then((module) => ({ default: module.MyGym }));
-export const loadHistoryPage = () => historyPageImport().then((module) => ({ default: module.History }));
-export const loadHistoryEditPage = () => historyEditPageImport().then((module) => ({ default: module.HistoryEdit }));
+const pages: { test: RegExp; load: () => Promise<unknown> }[] = [];
 
-function warm(loader: () => Promise<unknown>) {
-  void loader().catch(() => {});
+/** A lazy page that prefetchRoute() can load early, on touch or hover. */
+function page<T extends Record<string, ComponentType>>(test: RegExp, load: () => Promise<T>, name: keyof T) {
+  pages.push({ test, load });
+  return lazy(() => load().then((module) => ({ default: module[name] })));
 }
 
+export const Workout = page(/^\/workout(\/|$)/, () => import("../pages/Workout"), "Workout");
+export const WorkoutSummary = page(/^\/workout-summary/, () => import("../pages/WorkoutSummary"), "WorkoutSummary");
+export const Plan = page(/^\/plan/, () => import("../pages/Plan"), "Plan");
+export const Progress = page(/^\/progress/, () => import("../pages/Progress"), "Progress");
+export const HistoryEdit = page(/^\/history\/.+\/edit/, () => import("../pages/HistoryEdit"), "HistoryEdit");
+export const History = page(/^\/history/, () => import("../pages/History"), "History");
+export const Setup = page(/^\/setup/, () => import("../pages/Setup"), "Setup");
+export const Exercises = page(/^\/exercises/, () => import("../pages/Exercises"), "Exercises");
+export const MyGym = page(/^\/my-gym/, () => import("../pages/MyGym"), "MyGym");
+
 export function prefetchRoute(path: string) {
-  if (path === "/setup") {
-    warm(() => import("../pages/Setup"));
-    return;
-  }
-
-  if (path === "/" || path.startsWith("/?")) {
-    warm(homePageImport);
-    return;
-  }
-
-  if (path.startsWith("/workout-summary")) {
-    warm(workoutSummaryPageImport);
-    return;
-  }
-
-  if (path.startsWith("/workout")) {
-    warm(workoutPageImport);
-    return;
-  }
-
-  if (path.startsWith("/progress")) {
-    warm(progressPageImport);
-    return;
-  }
-
-  if (path.startsWith("/exercises")) {
-    warm(exercisesPageImport);
-    return;
-  }
-
-  if (path.startsWith("/my-gym")) {
-    warm(myGymPageImport);
-    return;
-  }
-
-  if (/^\/history\/.+\/edit/.test(path)) {
-    warm(historyEditPageImport);
-    return;
-  }
-
-  if (path.startsWith("/history")) {
-    warm(historyPageImport);
-  }
+  // The browser keeps loaded modules, so calling this again costs nothing.
+  void pages.find((p) => p.test.test(path))?.load().catch(() => {});
 }

@@ -1,5 +1,11 @@
 // Shared date formatting utilities
 
+// Building a formatter is slow, so each one is made once. Long histories format hundreds of dates.
+const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", options);
+const weekdayMonthDay = format({ weekday: "short", month: "short", day: "numeric" });
+const monthDay = format({ month: "short", day: "numeric" });
+const monthYear = format({ month: "long", year: "numeric" });
+
 function padDatePart(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -53,7 +59,7 @@ export function formatRelativeDate(iso: string): string {
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
-  return new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return weekdayMonthDay.format(new Date(iso));
 }
 
 /** "Today", "Yesterday", "3d ago", then "Mar 14" */
@@ -64,29 +70,15 @@ export function formatRelativeDateShort(iso: string): string {
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return monthDay.format(new Date(iso));
 }
 
-/** "Mon · Mar 14" */
+/** "Mon, Mar 14" */
 export function formatDayDate(iso: string): string {
-  const date = new Date(iso);
-  const day = date.toLocaleDateString("en-US", { weekday: "short" });
-  const dateStr = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return `${day} · ${dateStr}`;
+  return weekdayMonthDay.format(new Date(iso));
 }
 
 /** "March 2026" */
 export function formatMonthYear(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric" });
-}
-
-/** Days since the most recent session matching dayId, or null if never done */
-export function daysSinceLastSession(dayId: string, history: { dayId: string; date: string }[]): number | null {
-  const todayDateKey = getTodayDateKey();
-  for (const w of history) {
-    if (w.dayId === dayId && getIsoDateKey(w.date) <= todayDateKey) {
-      return daysSinceIsoDate(w.date);
-    }
-  }
-  return null;
+  return monthYear.format(new Date(iso));
 }

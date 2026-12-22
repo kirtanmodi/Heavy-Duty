@@ -1,36 +1,17 @@
-import type { WorkoutEntry } from '../types'
+import type { WorkoutEntry } from "../types";
+import { getSessionTitle, programs } from "../data/programs";
 
-export function calcStats(workout: WorkoutEntry) {
-  let totalSets = 0
-  let totalVolume = 0
-  let totalExercises = 0
-  for (const ex of workout.exercises) {
-    if (ex.skipped) continue
-    totalExercises++
-    totalSets += ex.sets.length
-    for (const s of ex.sets) totalVolume += s.weight * s.reps
-  }
-  return { totalExercises, totalSets, totalVolume }
+export const getTitle = (w: WorkoutEntry) => programs[0].days.find((d) => d.id === w.dayId && d.type === "lift")?.focus ?? getSessionTitle(w.day);
+
+export function getVolume(workout: WorkoutEntry): number {
+  let volume = 0;
+  for (const e of workout.exercises) if (!e.skipped) for (const s of e.sets) volume += s.weight * s.reps;
+  return volume;
 }
 
-export function findPrevSession(workout: WorkoutEntry, history: WorkoutEntry[]): WorkoutEntry | null {
-  const idx = history.findIndex(w => w.id === workout.id)
-  for (let i = idx + 1; i < history.length; i++) {
-    if (history[i].dayId === workout.dayId) return history[i]
-  }
-  return null
-}
-
-export function calcProgress(current: WorkoutEntry, prev: WorkoutEntry | null) {
-  if (!prev) return null
-  const curVol = calcStats(current).totalVolume
-  const prevVol = calcStats(prev).totalVolume
-  if (prevVol === 0) return null
-  const delta = curVol - prevVol
-  const pct = (delta / prevVol) * 100
-  return {
-    volumeDelta: delta,
-    volumePercent: pct,
-    type: delta > 0 ? 'increase' : delta < 0 ? 'decrease' : 'same',
-  } as const
+/** Whole minutes from start to finish. Null when unknown or clearly wrong (moved to another day). */
+export function getMinutes(workout: WorkoutEntry): number | null {
+  if (!workout.startedAt) return null;
+  const minutes = Math.round((Date.parse(workout.date) - Date.parse(workout.startedAt)) / 60000);
+  return minutes >= 1 && minutes < 360 ? minutes : null;
 }

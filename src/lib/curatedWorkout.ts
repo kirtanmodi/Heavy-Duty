@@ -225,8 +225,31 @@ const workoutTemplates: Record<LiftFocus, CuratedSlot[]> = {
   ],
 }
 
-export function getGymEquipmentOptionsForFocus(focus: LiftFocus): GymEquipmentOption[] {
-  return gymEquipmentOptions.filter((option) => option.focuses.includes(focus))
+const barbellAndBench = (profile: GymEquipmentProfile) => has(profile, 'barbells') && hasAnyBench(profile)
+
+// Exercises that no template slot uses
+const extraRequirements: Record<string, (profile: GymEquipmentProfile) => boolean> = {
+  'weighted-dips': (profile) => has(profile, 'assisted-dip-chin-up'),
+  deadlift: (profile) => has(profile, 'barbells'),
+  'overhead-press': (profile) => has(profile, 'barbells'),
+  'machine-shoulder-press': (profile) => has(profile, 'shoulder-press-machine'),
+  'cable-lateral-raise': (profile) => has(profile, 'dual-adjustable-pulley'),
+  'romanian-deadlift': (profile) => has(profile, 'barbells'),
+  'dumbbell-rdl': (profile) => has(profile, 'dumbbells'),
+  'back-extension-machine': (profile) => has(profile, 'back-extension'),
+  'hip-adduction': (profile) => has(profile, 'hip-adductor'),
+  'hip-abduction': (profile) => has(profile, 'hip-abductor'),
+  'barbell-bench-press': barbellAndBench,
+}
+
+const requirements = new Map<string, (profile: GymEquipmentProfile) => boolean>([
+  ...Object.values(workoutTemplates).flat().flatMap((slot) => slot.candidates.map((c) => [c.exerciseId, c.isAvailable] as const)),
+  ...Object.entries(extraRequirements),
+])
+
+/** Can this exercise be done with the equipment in My Gym? Custom exercises always can. */
+export function isExerciseAvailable(exerciseId: string, profile: GymEquipmentProfile): boolean {
+  return requirements.get(exerciseId)?.(profile) ?? true
 }
 
 interface CurateOptions {

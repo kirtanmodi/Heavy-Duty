@@ -1,563 +1,226 @@
-import { useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { PageLayout } from "../components/layout/PageLayout";
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Icon, Page, Segments, Sheet, Toast } from "../components/ui";
+import { cardioActivities, programs } from "../data/programs";
+import { useTodayKey } from "../hooks/useCoach";
+import { addDaysToDateKey, formatDateKey, formatDayDate, formatMonthYear, getIsoDateKey, parseDateKey } from "../lib/dates";
+import { describeEntry } from "../lib/describe";
+import { formatSet, resolveLogged } from "../lib/session";
+import { getMinutes, getTitle, getVolume } from "../lib/stats";
 import { useWorkoutStore } from "../store/workoutStore";
-import { getSessionTitle, programs } from "../data/programs";
-import type { WorkoutEntry, ExerciseEntry, SetEntry } from "../types";
-import { formatDayDate, formatMonthYear } from "../lib/dates";
+import type { DayType, WorkoutEntry } from "../types";
 
-import {calcStats,calcProgress,findPrevSession} from "../lib/stats";
-
-function formatVolume(vol: number): string {
-  if (vol >= 1000000) return `${(vol / 1000000).toFixed(1)}M`;
-  if (vol >= 1000) return `${(vol / 1000).toFixed(vol >= 10000 ? 0 : 1)}k`;
-  return vol.toLocaleString();
-}
-
-function formatSet(set: SetEntry): string {
-  return `${set.weight > 0 ? `${set.weight}kg` : "BW"} × ${set.reps}`;
-}
-
-type MonthGroup = { label: string; workouts: WorkoutEntry[] };
-
-function groupByMonth(workouts: WorkoutEntry[]): MonthGroup[] {
-  const groups: Map<string, WorkoutEntry[]> = new Map();
-  for (const w of workouts) {
-    const key = formatMonthYear(w.date);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(w);
-  }
-  return Array.from(groups.entries()).map(([label, workouts]) => ({ label, workouts }));
-}
-
-/** Small type dot: green lift, blue cardio, softer blue recovery, dim rest, yellow open. */
-function getWorkoutTitle(workout: WorkoutEntry): string {
-  return programs[0].days.find(d=>d.id===workout.dayId)?.focus??getSessionTitle(workout.day);
-}
-
-function getWorkoutTypeLabel(workout: WorkoutEntry): string {
-  const dayType = workout.dayType ?? "lift";
-  if (dayType === "lift") return workout.dayId === "open" ? "Open" : "Lift";
-  return dayType.charAt(0).toUpperCase() + dayType.slice(1);
-}
-
-const filterChipBase = "chip h-9 shrink-0 bg-transparent px-3 font-medium transition-colors";
-const filterChipActive = "bg-fill-strong text-text-primary";
-const filterChipIdle = "text-text-secondary active:bg-fill-strong";
-
-function filterChipClass(active: boolean): string {
-  return `${filterChipBase} ${active ? filterChipActive : filterChipIdle}`;
-}
+const program = programs[0];
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const typeOf = (w: WorkoutEntry): DayType => w.dayType ?? "lift";
+const filters = [
+  ["all", "All"],
+  ...program.days.filter((d) => d.type === "lift").map((d) => [d.id, d.focus] as const),
+  ["open", "Open"],
+  ["other", "Cardio and rest"],
+] as const;
 
 export function History() {
-  const navigate = useNavigate();
   const history = useWorkoutStore((s) => s.history);
-  const clearWorkouts = useWorkoutStore((s) => s.clearAll);
-  const deleteHistoryEntry = useWorkoutStore((s) => s.deleteHistoryEntry);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [expandedSessions, setExpandedSessions] = useState<Set<string>>(new Set());
-  const [query,setQuery]=useState("");
-  const [activeFilter, setActiveFilter] = useState<string>("all");
-  const [exerciseFilter, setExerciseFilter] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const [months, setMonths] = useState(3);
+  const [open, setOpen] = useState<string | null>(null);
+  const [empty, setEmpty] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
-  const liftingDays = programs[0].days.filter((d) => d.type === "lift");
-  const filteredHistory = useMemo(() => {
-    let filtered = activeFilter === "all"
-      ? history
-      : activeFilter === "cardio-all"
-        ? history.filter((w) => (w.dayType ?? "lift") !== "lift")
-        : history.filter((w) => w.dayId === activeFilter);
-    if (exerciseFilter) {
-      filtered = filtered.filter((w) => w.exercises.some((e) => e.id === exerciseFilter));
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const map = new Map<string, WorkoutEntry[]>(); // "2026-3" to its sessions
+    for (const w of history) {
+      if (filter === "other" ? typeOf(w) === "lift" : filter !== "all" && w.dayId !== filter) continue;
+      if (q && ![getTitle(w), w.day, w.activityName, formatDayDate(w.date), ...w.exercises.map((e) => e.name)].some((text) => text?.toLowerCase().includes(q))) continue;
+      const date = new Date(w.date);
+      const month = `${date.getFullYear()}-${date.getMonth()}`;
+      if (!map.has(month)) map.set(month, []);
+      map.get(month)!.push(w);
     }
-    const q=query.trim().toLowerCase();
-    return q?filtered.filter(w=>[getWorkoutTitle(w),w.day,w.activityName,formatDayDate(w.date),...w.exercises.map(e=>e.name)].some(s=>s?.toLowerCase().includes(q))):filtered;
-  }, [history, activeFilter, exerciseFilter, query]);
-  const monthGroups = useMemo(() => groupByMonth(filteredHistory), [filteredHistory]);
-
-  const exerciseNames = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const workout of history) {
-      for (const exercise of workout.exercises) {
-        if (!names.has(exercise.id)) names.set(exercise.id, exercise.name);
-      }
-    }
-    return names;
-  }, [history]);
-
-  const exerciseFilterLabel = exerciseFilter ? exerciseNames.get(exerciseFilter) ?? exerciseFilter : null;
-  const hasActiveFilters = activeFilter !== "all" || exerciseFilter !== null || query.length>0;
-  const hasCardioHistory = history.some((w) => (w.dayType ?? "lift") !== "lift");
-  const hasOpenHistory = history.some((w) => w.dayId === "open");
-
-  const toggleSession = (id: string) => {
-    setExpandedSessions((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const clearFilters = () => {
-    setQuery("");
-    setActiveFilter("all");
-    setExerciseFilter(null);
-  };
+    return [...map];
+  }, [history, filter, query]);
+  const selected = open ? history.find((w) => w.id === open) : undefined;
 
   return (
-    <PageLayout className="flex flex-col gap-7">
-      <header className="flex flex-col gap-4 pt-2">
-        <div className="min-w-0 px-1">
-          <h1 className="page-title">History</h1>
-          {history.length > 0 && (
-            <p className="mt-1 text-[13px] tabular-nums text-text-muted">
-              {history.length} session{history.length !== 1 ? "s" : ""}
-            </p>
-          )}
+    <Page>
+      <h1 className="title">History</h1>
+      <Calendar onOpen={setOpen} onEmpty={setEmpty} />
+      <section className="section">
+        <input type="search" className="field" placeholder="Search workouts or exercises" aria-label="Search history" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="chips" role="group" aria-label="Filter sessions">
+          {filters.map(([id, label]) => <button key={id} className="chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
         </div>
-
-        {history.length > 0 && (
-          <div className="flex flex-col gap-3">
-            <input type="search" aria-label="Search history" placeholder="Search workouts or exercises" value={query} onChange={e=>setQuery(e.target.value)} className="input-shell input-focus h-11 w-full px-4"/>
-            <div
-              className="flex gap-1 overflow-x-auto scrollbar-hide rounded-xl bg-fill p-1"
-              role="group"
-              aria-label="Filter sessions"
-            >
-              <button
-                onClick={() => setActiveFilter("all")}
-                aria-pressed={activeFilter === "all"}
-                className={filterChipClass(activeFilter === "all")}
-              >
-                All
+      </section>
+      {groups.slice(0, query ? undefined : months).map(([month, list], i) => (
+        <section key={month} className={i ? "late" : ""}>
+          <div className="between mb-1"><h2 className="h2">{formatMonthYear(list[0].date)}</h2><span className="meta tnum">{list.length} {list.length === 1 ? "session" : "sessions"}</span></div>
+          <div className="rows">
+            {list.map((w) => (
+              <button key={w.id} className="row" onClick={() => setOpen(w.id)}>
+                <span className="tnum w-12 shrink-0 text-ink-3">{weekdays[new Date(w.date).getDay()]}<span className="num block text-[20px] leading-none text-ink">{new Date(w.date).getDate()}</span></span>
+                <span className="grow"><span className={typeOf(w) === "lift" ? "font-semibold" : ""}>{getTitle(w)}</span><span className="meta block">{describeEntry(w)}</span></span>
+                <Icon name="right" size={18} />
               </button>
-              {liftingDays.map((day) => (
-                <button
-                  key={day.id}
-                  onClick={() => setActiveFilter(day.id)}
-                  aria-pressed={activeFilter === day.id}
-                  className={filterChipClass(activeFilter === day.id)}
-                >
-                  {day.focus}
-                </button>
-              ))}
-              {hasOpenHistory && (
-                <button
-                  onClick={() => setActiveFilter("open")}
-                  aria-pressed={activeFilter === "open"}
-                  className={filterChipClass(activeFilter === "open")}
-                >
-                  Open
-                </button>
-              )}
-              {hasCardioHistory && (
-                <button
-                  onClick={() => setActiveFilter("cardio-all")}
-                  aria-pressed={activeFilter === "cardio-all"}
-                  className={filterChipClass(activeFilter === "cardio-all")}
-                >
-                  Other
-                </button>
-              )}
-            </div>
-
-            {hasActiveFilters && (
-              <div className={`flex min-h-9 items-center justify-between gap-3 ${exerciseFilterLabel ? "" : "pl-1"}`}>
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {exerciseFilterLabel && (
-                    <button
-                      onClick={() => setExerciseFilter(null)}
-                      className={`${filterChipBase} ${filterChipActive} min-w-0 pr-2.5`}
-                      aria-label={`Remove ${exerciseFilterLabel} filter`}
-                    >
-                      <span className="truncate">{exerciseFilterLabel}</span>
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        className="h-3.5 w-3.5 shrink-0 opacity-60"
-                        aria-hidden="true"
-                      >
-                        <path d="M6 6l12 12M18 6L6 18" />
-                      </svg>
-                    </button>
-                  )}
-                  <span className="shrink-0 text-[13px] tabular-nums text-text-muted">
-                    {filteredHistory.length} of {history.length}
-                  </span>
-                </div>
-                <button onClick={clearFilters} className="btn-tertiary -my-1 -mr-1 shrink-0 px-2 text-[13px]">
-                  Clear
-                </button>
-              </div>
-            )}
+            ))}
           </div>
-        )}
-      </header>
-
-      {history.length === 0 ? (
-        <section className="flex flex-col items-center gap-3 px-6 pt-12 text-center">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            className="h-7 w-7 text-text-muted"
-            aria-hidden="true"
-          >
-            <path d="M12 8v4l3 3" />
-            <circle cx="12" cy="12" r="9" />
-          </svg>
-          <div className="flex max-w-[18rem] flex-col gap-1">
-            <p className="section-title">No workouts yet</p>
-            <p className="text-[15px] leading-relaxed text-text-muted">
-              Finish a workout and it will show up here.
-            </p>
-          </div>
-          <button onClick={() => navigate("/")} className="btn-primary mt-2 px-7 text-[15px]">
-            Go to Today
-          </button>
         </section>
-      ) : filteredHistory.length === 0 ? (
-        <section className="flex flex-col items-center gap-3 px-6 pt-12 text-center">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            className="h-7 w-7 text-text-muted"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M16.5 16.5L21 21" />
-          </svg>
-          <div className="flex max-w-[18rem] flex-col gap-1">
-            <p className="section-title">No matching sessions</p>
-            <p className="text-[15px] leading-relaxed text-text-muted">
-              Try another filter, or clear everything to see your full history.
-            </p>
-          </div>
-          <button onClick={clearFilters} className="btn-secondary mt-2 px-6 text-[15px]">
-            Reset filters
-          </button>
-        </section>
-      ) : (
-        <div className="flex flex-col gap-7">
-          {monthGroups.map((group) => (
-            <section key={group.label} className="flex flex-col gap-2.5">
-              <div className="flex min-h-6 items-center justify-between gap-3 px-1">
-                <h2 className="section-label">{group.label}</h2>
-                <span className="shrink-0 text-[13px] tabular-nums text-text-muted">
-                  {group.workouts.length} session{group.workouts.length !== 1 ? "s" : ""}
-                </span>
-              </div>
-
-              <div className="list-group">
-                {group.workouts.map((workout) => {
-                  const expanded = expandedSessions.has(workout.id);
-                  const stats = calcStats(workout);
-                  const prev = findPrevSession(workout, history);
-                  const progress = calcProgress(workout, prev);
-                  const isCardioEntry = (workout.dayType ?? "lift") !== "lift";
-                  const typeLabel = getWorkoutTypeLabel(workout);
-
-                  const title = getWorkoutTitle(workout);
-                  const showTypeLabel =
-                    typeLabel !== "Lift" && !title.toLowerCase().includes(typeLabel.toLowerCase());
-
-                  return (
-                    <section
-                      key={workout.id}
-                      className="overflow-hidden"
-                    >
-                      <button
-                        onClick={() => toggleSession(workout.id)}
-                        aria-expanded={expanded}
-                        className={`flex w-full items-start gap-3 px-4 pt-3.5 text-left active:bg-fill ${
-                          workout.exercises.length > 0 ? "pb-3" : "pb-3.5"
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <h3 className="section-title min-w-0 truncate">
-                              {title}
-                            </h3>
-                          </div>
-                          <p className="mt-0.5 text-[13px] text-text-muted">
-                            {formatDayDate(workout.date)}
-                            {showTypeLabel && <> · {typeLabel}</>}
-                            {!expanded && (isCardioEntry ? (workout.activityName && " · "+workout.activityName) : " · "+stats.totalSets+(stats.totalSets===1?" set":" sets"))}
-                          </p>
-
-                          {expanded && (isCardioEntry ? (
-                            <p className="mt-1.5 truncate text-[13px] text-text-secondary">
-                              {workout.activityName ?? `${typeLabel} session`}
-                            </p>
-                          ) : (
-                            <p className="mt-1.5 text-[13px] tabular-nums text-text-secondary">
-                              {stats.totalExercises} exercise{stats.totalExercises !== 1 ? "s" : ""}
-                              <span className="text-text-dim"> · </span>
-                              {stats.totalSets} set{stats.totalSets !== 1 ? "s" : ""}
-                              <span className="text-text-dim"> · </span>
-                              {formatVolume(stats.totalVolume)} kg
-                              {progress && (
-                                <>
-                                  <span className="text-text-dim"> · </span>
-                                  <span
-                                    className={
-                                      progress.type === "increase"
-                                        ? "text-accent-green"
-                                        : progress.type === "decrease"
-                                          ? "text-accent-orange"
-                                          : "text-text-muted"
-                                    }
-                                  >
-                                    {progress.type === "increase" ? "+" : ""}
-                                    {progress.volumePercent.toFixed(0)}%
-                                  </span>
-                                </>
-                              )}
-                            </p>
-                          ))}
-                        </div>
-
-                        <span
-                          className="-mr-1.5 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center text-text-muted"
-                          aria-hidden="true"
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.75"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className={`h-[18px] w-[18px] transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
-                          >
-                            <path d="M6 9l6 6 6-6" />
-                          </svg>
-                        </span>
-                      </button>
-
-                      {expanded && workout.exercises.length > 0 && (
-                        /* Tapping the row's empty space still toggles the card, as it did when tags lived inside the button. */
-                        <div
-                          className="flex gap-1.5 overflow-x-auto scrollbar-hide px-4 pb-3.5"
-                          onClick={() => toggleSession(workout.id)}
-                        >
-                          {workout.exercises.map((ex) =>
-                            ex.skipped ? (
-                              <span
-                                key={ex.id}
-                                onClick={(e) => e.stopPropagation()}
-                                className="chip chip-muted min-h-8 shrink-0 text-[12px] font-medium text-text-muted line-through"
-                              >
-                                {ex.name}
-                              </span>
-                            ) : (
-                              <button
-                                key={ex.id}
-                                type="button"
-                                aria-pressed={exerciseFilter === ex.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setExerciseFilter((prev) => (prev === ex.id ? null : ex.id));
-                                }}
-                                className={`chip chip-muted min-h-8 shrink-0 text-[12px] font-medium transition-colors ${
-                                  exerciseFilter === ex.id
-                                    ? "bg-fill-strong text-text-primary ring-1 ring-inset ring-black/15"
-                                    : "text-text-secondary active:bg-fill-strong"
-                                }`}
-                              >
-                                {ex.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
-
-                      {expanded && (
-                        <div className="border-t border-separator px-4 pb-4">
-                          {workout.exercises.length > 0 && (
-                            <div className="flex flex-col divide-y divide-separator">
-                              {workout.exercises.map((exercise) => (
-                                <ExerciseSummaryRow
-                                  key={`${workout.id}-${exercise.id}-${exercise.name}`}
-                                  exercise={exercise}
-                                />
-                              ))}
-                            </div>
-                          )}
-
-                          {deleteConfirmId === workout.id ? (
-                            <div className="mt-3 flex flex-col gap-3">
-                              <div className="flex flex-col gap-0.5">
-                                <p className="text-[15px] font-semibold text-text-primary">Delete this workout?</p>
-                                <p className="text-[13px] leading-relaxed text-text-secondary">
-                                  This removes the logged session from history and cannot be undone.
-                                </p>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  onClick={() => {
-                                    deleteHistoryEntry(workout.id);
-                                    setDeleteConfirmId(null);
-                                    setExpandedSessions((prevSet) => {
-                                      const next = new Set(prevSet);
-                                      next.delete(workout.id);
-                                      return next;
-                                    });
-                                  }}
-                                  className="btn-danger text-[15px]"
-                                >
-                                  Delete
-                                </button>
-                                <button onClick={() => setDeleteConfirmId(null)} className="btn-secondary text-[15px]">
-                                  Cancel
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="mt-3 flex items-center gap-2">
-                              <button
-                                onClick={() => navigate(`/history/${workout.id}/edit`)}
-                                className="note-link min-w-0 flex-1 text-[15px]"
-                              >
-                                Edit workout
-                              </button>
-                              <button
-                                onClick={() => setDeleteConfirmId(workout.id)}
-                                className="btn-icon h-12 w-12 shrink-0"
-                                aria-label="Delete workout"
-                              >
-                                <svg
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.75"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  className="h-[18px] w-[18px]"
-                                  aria-hidden="true"
-                                >
-                                  <path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14" />
-                                </svg>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </section>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
+      ))}
+      {!groups.length && (
+        history.length
+          ? <p className="text-ink-2">Nothing matches. <button className="font-semibold text-ink underline underline-offset-4" onClick={() => { setQuery(""); setFilter("all"); }}>Clear the search</button></p>
+          : <div className="flex flex-col gap-4"><p className="text-ink-2">No sessions yet. Finish a workout and it shows up here.</p><Link to="/" className="btn">Go to Today</Link></div>
       )}
+      {!query && groups.length > months && <button className="btn quiet" onClick={() => setMonths((n) => n + 6)}>Show older months</button>}
 
-      {history.length > 0 && (
-        <section className="flex flex-col items-center pt-2">
-          {showClearConfirm ? (
-            <div className="surface-card flex w-full flex-col gap-3 rounded-[1.25rem] p-4">
-              <div className="flex flex-col gap-0.5">
-                <p className="text-[15px] font-semibold text-text-primary">Delete all workout history?</p>
-                <p className="text-[13px] leading-relaxed text-text-secondary">
-                  Removes every logged session and clears any in-progress workout saved on this device. This cannot be
-                  undone.
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    clearWorkouts();
-                    setShowClearConfirm(false);
-                  }}
-                  className="btn-danger text-[15px]"
-                >
-                  Delete
-                </button>
-                <button onClick={() => setShowClearConfirm(false)} className="btn-secondary text-[15px]">
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={() => setShowClearConfirm(true)}
-              className="btn-tertiary px-4 text-[14px] text-accent-red"
-            >
-              Clear all data
-            </button>
-          )}
-        </section>
-      )}
-    </PageLayout>
+      {selected && <SessionSheet key={selected.id} workout={selected} onClose={() => setOpen(null)} onMessage={setMessage} />}
+      {empty && <LogSheet dateKey={empty} onClose={() => setEmpty(null)} onMessage={setMessage} />}
+      {message && <Toast key={message} onClose={() => setMessage(null)}>{message}</Toast>}
+    </Page>
   );
 }
 
-/* ─── Exercise Summary (expanded view) ─── */
-
-function ExerciseSummaryRow({
-  exercise,
-}: {
-  exercise: ExerciseEntry;
-}) {
-  if (exercise.skipped) {
-    return (
-      <div className="flex items-center justify-between gap-3 py-3">
-        <p className="min-w-0 truncate text-[15px] text-text-muted line-through">{exercise.name}</p>
-        <span className="shrink-0 rounded-full bg-fill px-2 py-0.5 text-[12px] font-medium leading-tight text-text-muted">
-          Skipped
-        </span>
-      </div>
-    );
-  }
-
-  if (exercise.sets.length === 0) {
-    return (
-      <div className="flex items-center justify-between gap-3 py-3">
-        <p className="min-w-0 truncate text-[15px] font-medium text-text-primary">{exercise.name}</p>
-        <span className="shrink-0 text-[13px] text-text-muted">No sets logged</span>
-      </div>
-    );
-  }
-
-  const bestSet = exercise.sets.reduce((best, s) => (s.weight * s.reps > best.weight * best.reps ? s : best), exercise.sets[0]);
-  const totalReps = exercise.sets.reduce((sum, set) => sum + set.reps, 0);
-  const failureSets = exercise.sets.filter((set) => set.toFailure).length;
-  const volume = exercise.sets.reduce((sum, set) => sum + (set.weight * set.reps), 0);
-
+function Calendar({ onOpen, onEmpty }: { onOpen: (id: string) => void; onEmpty: (dateKey: string) => void }) {
+  const history = useWorkoutStore((s) => s.history);
+  const todayKey = useTodayKey();
+  const [back, setBack] = useState(0);
+  const byDate = useMemo(() => new Map(history.map((w) => [getIsoDateKey(w.date), w])), [history]);
+  const today = parseDateKey(todayKey);
+  const first = new Date(today.getFullYear(), today.getMonth() - back, 1);
+  const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7;
+  const startKey = formatDateKey(first);
+  const month = formatMonthYear(first.toISOString());
   return (
-    <div className="py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <h4 className="min-w-0 truncate text-[15px] font-medium text-text-primary">{exercise.name}</h4>
-        <span className="shrink-0 text-[12px] tabular-nums text-text-muted">
-          Best {bestSet.weight > 0 ? `${bestSet.weight}kg` : "BW"} × {bestSet.reps}
-        </span>
+    <section aria-label="Calendar" className="-mt-4">
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className="h2" aria-live="polite">{month}</h2>
+        <div className="-mr-2.5 flex">
+          <button className="icon-btn" aria-label="Month before" onClick={() => setBack((n) => n + 1)}><Icon name="left" /></button>
+          <button className="icon-btn" aria-label="Month after" disabled={!back} onClick={() => setBack((n) => n - 1)}><Icon name="right" /></button>
+        </div>
       </div>
-
-      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] tabular-nums">
-        {exercise.sets.map((set, setIdx) => (
-          <span
-            key={setIdx}
-            className={failureSets > 0 && !set.toFailure ? "text-text-muted" : "text-text-primary"}
-          >
-            {formatSet(set)}
-          </span>
-        ))}
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i} className="meta pb-1" aria-hidden="true">{d}</span>)}
+        {Array.from({ length: count }, (_, i) => {
+          const key = addDaysToDateKey(startKey, i);
+          const entry = byDate.get(key);
+          const type = entry && typeOf(entry);
+          const look = type === "lift" ? "bg-ink text-on-ink font-semibold" : type === "cardio" ? "bg-[var(--fill-2)]" : key > todayKey ? "text-ink-3 opacity-50" : "text-ink-2";
+          return (
+            <button
+              key={key} style={i ? undefined : { gridColumnStart: lead + 1 }} disabled={!entry && key > todayKey}
+              aria-label={`${formatDayDate(parseDateKey(key).toISOString())}. ${entry ? getTitle(entry) : key > todayKey ? "Not yet" : "Nothing logged"}`}
+              className={`tnum relative flex h-11 items-center justify-center rounded-xl text-[15px] ${look} ${key === todayKey ? "outline-2 -outline-offset-2 outline-ink outline-solid" : ""}`}
+              onClick={() => (entry ? onOpen(entry.id) : onEmpty(key))}
+            >
+              {i + 1}
+              {type && type !== "lift" && type !== "cardio" && <span className="absolute bottom-1.5 h-[3px] w-3 rounded-full bg-[var(--ink-3)]" />}
+            </button>
+          );
+        })}
       </div>
+      <ul className="meta mt-3 flex gap-4" aria-label="Legend">
+        <li className="flex items-center gap-1.5"><span className="dot today" />Lift</li>
+        <li className="flex items-center gap-1.5"><span className="dot" style={{ background: "var(--fill-2)" }} />Cardio</li>
+        <li className="flex items-center gap-1.5"><span className="h-[3px] w-3 rounded-full bg-[var(--ink-3)]" />Rest</li>
+      </ul>
+    </section>
+  );
+}
 
-      <p className="mt-1 text-[12px] tabular-nums text-text-muted">
-        {exercise.sets.length} set{exercise.sets.length !== 1 ? "s" : ""} · {totalReps} reps · {failureSets} to failure ·{" "}
-        {formatVolume(volume)} kg
-      </p>
-    </div>
+function SessionSheet({ workout, onClose, onMessage }: { workout: WorkoutEntry; onClose: () => void; onMessage: (text: string) => void }) {
+  const { updateWorkoutDate, deleteHistoryEntry } = useWorkoutStore.getState();
+  const [step, setStep] = useState<"view" | "move" | "delete">("view");
+  const [date, setDate] = useState(getIsoDateKey(workout.date));
+  const [error, setError] = useState<string | null>(null);
+  const todayKey = useTodayKey();
+  const volume = getVolume(workout);
+  const minutes = getMinutes(workout);
+  const facts = [describeEntry(workout), minutes && `${minutes} min`, volume > 0 && `${Math.round(volume).toLocaleString("en-US")} kg lifted`].filter(Boolean).join(", ");
+
+  if (step === "delete") {
+    return (
+      <Sheet title="Delete this session?" onClose={onClose}>
+        <p className="text-ink-2">{getTitle(workout)}, {formatDayDate(workout.date)}. You cannot undo this.</p>
+        <button className="btn danger" onClick={() => { deleteHistoryEntry(workout.id); onClose(); onMessage("Session deleted. Your plan is updated."); }}>Delete session</button>
+        <button className="btn quiet" onClick={() => setStep("view")}>Keep it</button>
+      </Sheet>
+    );
+  }
+  if (step === "move") {
+    return (
+      <Sheet title="Move to another day" onClose={onClose}>
+        <label className="flex flex-col gap-1.5"><span className="meta">New date</span>
+          <input type="date" className="field" value={date} max={todayKey} onChange={(e) => { setDate(e.target.value); setError(null); }} /></label>
+        {error && <p className="text-hot" role="alert">{error}</p>}
+        <button className="btn" disabled={!date || date === getIsoDateKey(workout.date) || date > todayKey} onClick={() => {
+          if (!updateWorkoutDate(workout.id, date)) return setError("That day already has a session. Pick another day.");
+          onClose();
+          onMessage(`Moved to ${formatDayDate(parseDateKey(date).toISOString())}.`);
+        }}>Move session</button>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title={getTitle(workout)} onClose={onClose}>
+      <p className="-mt-2 text-ink-2">{formatDayDate(workout.date)}. {facts}.</p>
+      {workout.exercises.length > 0 && (
+        <div className="rows">
+          {workout.exercises.map((e, i) => (
+            <Link key={e.id + i} to={`/progress?exercise=${e.id}`} className="row">
+              <span className="grow">{resolveLogged(e.id)?.name ?? e.name}<span className="meta tnum block">{e.skipped ? "Skipped" : e.sets.map(formatSet).join(", ")}</span></span>
+              {!e.skipped && <Icon name="progress" size={18} />}
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2.5">
+        {typeOf(workout) === "lift" && <Link className="btn small grow" to={`/history/${workout.id}/edit`}>Edit</Link>}
+        <button className="btn quiet small grow" onClick={() => setStep("move")}>Move</button>
+        <button className="btn danger small grow" onClick={() => setStep("delete")}>Delete</button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** For a past day with nothing logged */
+function LogSheet({ dateKey, onClose, onMessage }: { dateKey: string; onClose: () => void; onMessage: (text: string) => void }) {
+  const navigate = useNavigate();
+  const [kind, setKind] = useState<"lift" | "cardio" | "rest">("lift");
+  const [minutes, setMinutes] = useState(30);
+  const [activity, setActivity] = useState<string | null>(null);
+  const day = formatDayDate(parseDateKey(dateKey).toISOString());
+  const activities = kind === "cardio" ? [...cardioActivities["hd-zone2"], ...cardioActivities["hd-intervals"]] : cardioActivities.recovery;
+  const names = [...new Set(activities.map((a) => a.name))];
+  const log = () => {
+    const [dayId, name, type] = kind === "cardio" ? ["manual-cardio", "Cardio", "cardio"] as const
+      : activity ? ["manual-recovery", "Recovery", "recovery"] as const : ["manual-rest", "Rest day", "rest"] as const;
+    const ok = useWorkoutStore.getState().logCardioSession(dayId, name, program.name, type, activity ?? undefined, dateKey, kind === "cardio" ? minutes : undefined);
+    onClose();
+    onMessage(ok ? `${name} logged for ${day}.` : "That day already has a session.");
+  };
+  return (
+    <Sheet title={`Log ${day}`} onClose={onClose}>
+      <Segments label="Type" value={kind} onChange={(value) => { setKind(value); setActivity(null); }} options={[{ value: "lift", label: "Lift" }, { value: "cardio", label: "Cardio" }, { value: "rest", label: "Rest" }]} />
+      {kind === "lift" ? (
+        <div className="rows">
+          {program.days.filter((d) => d.type === "lift").map((d) => (
+            <button key={d.id} className="row" onClick={() => navigate("/history/new/edit", { state: { dateKey, dayId: d.id } })}><span className="grow">{d.focus}</span><Icon name="right" size={18} /></button>
+          ))}
+          <button className="row" onClick={() => navigate("/history/new/edit", { state: { dateKey, dayId: "open" } })}><span className="grow">Open workout</span><Icon name="right" size={18} /></button>
+        </div>
+      ) : (
+        <>
+          {kind === "cardio" && <Segments label="Minutes" value={minutes} onChange={setMinutes} options={[20, 30, 45, 60].map((m) => ({ value: m, label: `${m} min` }))} />}
+          <div className="chips wrap" role="group" aria-label="Activity">
+            {names.map((name) => <button key={name} className="chip" aria-pressed={activity === name} onClick={() => setActivity(activity === name ? null : name)}>{name}</button>)}
+          </div>
+          <button className="btn" onClick={log}>{kind === "cardio" ? `Log ${minutes} min of cardio` : activity ? "Log easy movement" : "Log a rest day"}</button>
+        </>
+      )}
+    </Sheet>
   );
 }

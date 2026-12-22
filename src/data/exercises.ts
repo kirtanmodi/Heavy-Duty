@@ -1,4 +1,4 @@
-import type { Exercise, MuscleGroup } from "../types";
+import type { Exercise } from "../types";
 import { useExerciseStore } from "../store/exerciseStore";
 
 export const exercises: Exercise[] = [
@@ -11,7 +11,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["chest"],
     secondaryMuscles: ["front-delts"],
     mentzerTips:
-      "Pre-exhaust movement. 4s stretch on the way down, 1s pause at full stretch, 4s squeeze up. Let the chest do the work and keep the arms passive. Stop when you cannot finish a full rep with control.",
+      "3s stretch on the way down, 1s pause at full stretch, squeeze up. Let the chest do the work and keep the arms passive. Stop when you cannot finish a full rep with control.",
     repRange: [6, 8],
     restSeconds: 0,
     weightIncrement: 2,
@@ -24,7 +24,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["chest", "upper-chest"],
     secondaryMuscles: ["front-delts", "triceps"],
     mentzerTips:
-      "Do this right after the flyes, while the chest is still tired. 4s lower to the chest, 1s pause (no bounce), 4s press up. Do not lock out, so the chest keeps the tension. Go to failure.",
+      "Do this right after the flyes, while the chest is still tired. 3s lower to the chest, 1s pause, no bounce, press up. Do not lock out, so the chest keeps the tension.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -37,7 +37,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["chest"],
     secondaryMuscles: ["front-delts", "triceps"],
     mentzerTips:
-      "4s controlled descent to mid-chest, 1s pause, 4s press up. Full range of motion. No bouncing off the chest. Train to failure on every working set.",
+      "3s controlled descent to mid-chest, 1s pause, press up. Full range of motion. No bouncing off the chest.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -50,7 +50,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["chest"],
     secondaryMuscles: ["front-delts"],
     mentzerTips:
-      "4s controlled opening, 1s full stretch, 4s squeeze together. Squeeze the chest hard at the end of each rep. The machine keeps constant tension, so do not rest at either end.",
+      "3s controlled opening, 1s full stretch, squeeze together. Squeeze the chest hard at the end of each rep. The machine keeps constant tension, so do not rest at either end.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -63,7 +63,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["chest", "upper-chest"],
     secondaryMuscles: ["front-delts", "triceps"],
     mentzerTips:
-      "4s controlled descent, 1s pause near the chest, 4s drive through the hands. Keep your shoulders pinned back. The machine fixes the path, so the chest does the work.",
+      "3s controlled descent, 1s pause near the chest, drive through the hands. Keep your shoulders pinned back. The machine fixes the path, so the chest does the work.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -76,7 +76,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["chest", "triceps"],
     secondaryMuscles: ["front-delts"],
     mentzerTips:
-      "Lean forward to work the chest more. 4s lower until your upper arms are parallel to the floor, 1s pause, 4s push up. Add weight with a dip belt when bodyweight gets easy. Go to failure.",
+      "Lean forward to work the chest more. 3s lower until your upper arms are parallel to the floor, 1s pause, push up. Add weight with a dip belt when bodyweight gets easy.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -91,7 +91,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["lats"],
     secondaryMuscles: ["chest", "triceps"],
     mentzerTips:
-      "Pre-exhaust for the lats. 4s stretch overhead, 1s pause, 4s pull back over the chest. Keep a slight bend in the elbows. Pull with your back, not your arms.",
+      "3s stretch overhead, 1s pause, pull back over the chest. Keep a slight bend in the elbows. Pull with your back, not your arms.",
     repRange: [6, 8],
     restSeconds: 0,
     weightIncrement: 2,
@@ -104,7 +104,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["lats", "mid-back"],
     secondaryMuscles: ["biceps", "rear-delts"],
     mentzerTips:
-      "Do this right after the pullovers. 4s controlled release up, 1s full stretch at the top, 4s pull to the upper chest. Lean back slightly. Pull with your elbows, not your hands. Go to failure.",
+      "Do this right after the pullovers. 3s controlled release up, 1s full stretch at the top, pull to the upper chest. Lean back slightly. Pull with your elbows, not your hands.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -117,7 +117,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["lats", "mid-back"],
     secondaryMuscles: ["biceps", "rear-delts"],
     mentzerTips:
-      "Use the assistance only as needed. 4s lower into a full stretch, 1s pause, 4s pull up by driving elbows down. Reduce assistance over time as reps improve.",
+      "Use the assistance only as needed. 3s lower into a full stretch, 1s pause, pull up by driving elbows down. Reduce assistance over time as reps improve.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -130,7 +130,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["mid-back", "lats"],
     secondaryMuscles: ["biceps", "rear-delts", "lower-back"],
     mentzerTips:
-      "4s lower the bar, 1s pause at full stretch, 4s row to lower chest. Keep your back at 45 degrees. Squeeze your shoulder blades at the top. Do not use momentum. Keep strict form all the way to failure.",
+      "3s lower the bar, 1s pause at full stretch, row to lower chest. Keep your back at 45 degrees. Squeeze your shoulder blades at the top. Do not use momentum. Keep strict form.",
     repRange: [6, 8],
     restSeconds: 90,
     weightIncrement: 2.5,
@@ -143,7 +143,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["mid-back", "lats"],
     secondaryMuscles: ["biceps", "rear-delts"],
     mentzerTips:
-      "4s controlled reach forward, 1s stretch, 4s drive elbows back hard. Keep chest braced into the pad and squeeze the upper back at full contraction.",
+      "3s controlled reach forward, 1s stretch, drive elbows back hard. Keep chest braced into the pad and squeeze the upper back at full contraction.",
     repRange: [8, 10],
     restSeconds: 90,
     weightIncrement: 2.5,
@@ -156,7 +156,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["mid-back", "lats"],
     secondaryMuscles: ["biceps", "rear-delts"],
     mentzerTips:
-      "4s release forward with full stretch, 1s pause, 4s pull to abdomen. Keep torso upright. Squeeze your shoulder blades together at the end. Keep constant tension on the back.",
+      "3s release forward with full stretch, 1s pause, pull to abdomen. Keep torso upright. Squeeze your shoulder blades together at the end. Keep constant tension on the back.",
     repRange: [8, 10],
     restSeconds: 90,
     weightIncrement: 2.5,
@@ -169,7 +169,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["lats"],
     secondaryMuscles: ["chest", "triceps"],
     mentzerTips:
-      "Pre-exhaust for the lats. Stand facing away from the pulley. 4s stretch overhead, 1s pause at full extension, 4s pull down to the thighs. Keep your arms nearly straight so the lats do the work.",
+      "Stand facing away from the pulley. 3s stretch overhead, 1s pause at full extension, pull down to the thighs. Keep your arms nearly straight so the lats do the work.",
     repRange: [8, 10],
     restSeconds: 0,
     weightIncrement: 2,
@@ -182,7 +182,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["lower-back", "glutes", "hamstrings"],
     secondaryMuscles: ["quads", "traps", "forearms"],
     mentzerTips:
-      "4s controlled descent, 1s pause at floor (no bouncing), 4s lift. Hinge at hips, keep back flat. This works the whole body, so pick a weight you can control. One all-out set can be enough.",
+      "3s controlled descent, 1s pause at floor, no bouncing, lift. Hinge at hips, keep back flat. This works the whole body, so pick a weight you can control.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 5,
@@ -197,7 +197,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["front-delts", "side-delts"],
     secondaryMuscles: ["triceps", "upper-chest", "traps"],
     mentzerTips:
-      "4s lower to chin level, 1s pause, 4s press overhead. Do not lock out, so the delts keep the tension. Do not use your legs. Keep strict form and train to failure.",
+      "3s lower to chin level, 1s pause, press overhead. Do not lock out, so the delts keep the tension. Do not use your legs. Keep strict form.",
     repRange: [6, 8],
     restSeconds: 90,
     weightIncrement: 2.5,
@@ -210,7 +210,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["front-delts", "side-delts"],
     secondaryMuscles: ["triceps", "upper-chest"],
     mentzerTips:
-      "4s lower with control, 1s pause, 4s press without slamming the stack. Keep your shoulders down. The machine fixes the path, so the delts do the work.",
+      "3s lower with control, 1s pause, press without slamming the stack. Keep your shoulders down. The machine fixes the path, so the delts do the work.",
     repRange: [6, 8],
     restSeconds: 90,
     weightIncrement: 2.5,
@@ -223,7 +223,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["side-delts"],
     secondaryMuscles: ["front-delts", "traps"],
     mentzerTips:
-      "4s lower to sides, 1s pause, 4s raise to shoulder height. Slight bend in elbows. Lead with elbows, not hands. Control the lowering and do not swing. Use a lighter weight with strict form.",
+      "3s lower to sides, 1s pause, raise to shoulder height. Slight bend in elbows. Lead with elbows, not hands. Control the lowering and do not swing. Use a lighter weight with strict form.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 1,
@@ -235,7 +235,7 @@ export const exercises: Exercise[] = [
     type: "isolation",
     primaryMuscles: ["side-delts"],
     secondaryMuscles: ["front-delts", "traps"],
-    mentzerTips: "4s down, 1s pause, 4s up to shoulder height. Keep elbows slightly bent and lead with the elbows to keep tension on the side delts.",
+    mentzerTips: "3s down, 1s pause, up to shoulder height. Keep elbows slightly bent and lead with the elbows to keep tension on the side delts.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 1,
@@ -248,7 +248,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["side-delts"],
     secondaryMuscles: ["traps"],
     mentzerTips:
-      "One arm at a time, pulley at the lowest setting. 4s lower, 1s pause, 4s raise to shoulder height leading with the elbow. The cable keeps tension at the bottom where dumbbells go slack.",
+      "One arm at a time, pulley at the lowest setting. 3s lower, 1s pause, raise to shoulder height leading with the elbow. The cable keeps tension at the bottom where dumbbells go slack.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 1,
@@ -261,7 +261,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["rear-delts"],
     secondaryMuscles: ["mid-back", "traps"],
     mentzerTips:
-      "Bent over at 90 degrees. 4s lower, 1s pause, 4s raise out to sides. Squeeze your shoulder blades at the top. Use a light weight with strict form.",
+      "Bent over at 90 degrees. 3s lower, 1s pause, raise out to sides. Squeeze your shoulder blades at the top. Use a light weight with strict form.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 1,
@@ -274,7 +274,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["rear-delts"],
     secondaryMuscles: ["mid-back", "traps"],
     mentzerTips:
-      "4s reach forward, 1s stretch, 4s drive out and back. Think about spreading the machine apart with your elbows and squeezing the rear delts hard.",
+      "3s reach forward, 1s stretch, drive out and back. Think about spreading the machine apart with your elbows and squeezing the rear delts hard.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -289,7 +289,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["biceps"],
     secondaryMuscles: ["forearms"],
     mentzerTips:
-      "4s lower to full extension, 1s pause at bottom (no resting), 4s curl up. Do not swing. If you need momentum, the weight is too heavy. Squeeze at the top.",
+      "3s lower to full extension, 1s pause at bottom, curl up. Do not swing. If you need momentum, the weight is too heavy. Squeeze at the top.",
     repRange: [6, 8],
     restSeconds: 90,
     weightIncrement: 2.5,
@@ -302,7 +302,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["biceps"],
     secondaryMuscles: ["forearms"],
     mentzerTips:
-      "4s lower to full stretch, 1s pause, 4s curl hard into peak contraction. Keep upper arms locked into the pad so the biceps do all the work.",
+      "3s lower to full stretch, 1s pause, curl hard into peak contraction. Keep upper arms locked into the pad so the biceps do all the work.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -315,7 +315,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["triceps"],
     secondaryMuscles: [],
     mentzerTips:
-      "Pre-exhaust for triceps. 4s release up, 1s pause, 4s push down to full lockout. Keep elbows pinned to sides. Only forearms move. Squeeze at the bottom.",
+      "3s release up, 1s pause, push down to full lockout. Keep elbows pinned to sides. Only forearms move. Squeeze at the bottom.",
     repRange: [6, 8],
     restSeconds: 0,
     weightIncrement: 2,
@@ -328,7 +328,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["biceps", "forearms"],
     secondaryMuscles: [],
     mentzerTips:
-      "Neutral grip (palms facing each other). 4s lower, 1s pause, 4s curl. It works the brachialis and forearms. Do not swing. Keep strict form all the way to failure.",
+      "Neutral grip (palms facing each other). 3s lower, 1s pause, curl. It works the brachialis and forearms. Do not swing. Keep strict form.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -341,7 +341,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["triceps"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s lower to forehead, 1s pause, 4s extend. Keep your upper arms vertical so only the forearms move. Full range of motion. If elbows hurt, switch to pushdowns.",
+      "3s lower to forehead, 1s pause, extend. Keep your upper arms vertical so only the forearms move. Full range of motion. If elbows hurt, switch to pushdowns.",
     repRange: [6, 8],
     restSeconds: 90,
     weightIncrement: 2,
@@ -356,7 +356,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["traps"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s lower (let traps stretch fully), 1s pause, 4s shrug straight up. Do not roll your shoulders. Move straight up and down only. Hold and squeeze at the top. Use a heavy weight with strict form.",
+      "3s lower (let traps stretch fully), 1s pause, shrug straight up. Do not roll your shoulders. Move straight up and down only. Hold and squeeze at the top. Use a heavy weight with strict form.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2.5,
@@ -369,7 +369,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["traps"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s lower, 1s full stretch at bottom, 4s shrug up. Dumbbells let your arms hang in a more natural position. Do not roll. Move straight up and down. Squeeze at the top.",
+      "3s lower, 1s full stretch at bottom, shrug up. Dumbbells let your arms hang in a more natural position. Do not roll. Move straight up and down. Squeeze at the top.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -384,7 +384,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["quads"],
     secondaryMuscles: [],
     mentzerTips:
-      "Pre-exhaust for quads. 4s lower, 1s pause at bottom, 4s extend to full lockout. Squeeze the quads hard at the top. Go straight to the leg press after this.",
+      "3s lower, 1s pause at bottom, extend to full lockout. Squeeze the quads hard at the top. Go straight to the leg press after this.",
     repRange: [8, 10],
     restSeconds: 0,
     weightIncrement: 2,
@@ -397,7 +397,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["quads", "glutes"],
     secondaryMuscles: ["hamstrings"],
     mentzerTips:
-      "Do this right after the leg extensions. 4s lower until your knees are at 90 degrees, 1s pause (no bouncing), 4s press. Place your feet shoulder-width apart, mid-platform. Do not lock your knees at the top. Go to failure.",
+      "Do this right after the leg extensions. 3s lower until your knees are at 90 degrees, 1s pause, no bouncing, press. Place your feet shoulder-width apart, mid-platform. Do not lock your knees at the top.",
     repRange: [8, 10],
     restSeconds: 120,
     weightIncrement: 5,
@@ -410,7 +410,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["quads", "glutes"],
     secondaryMuscles: ["hamstrings", "lower-back", "core"],
     mentzerTips:
-      "4s controlled descent to parallel or below, 1s pause at bottom, 4s drive up. Keep chest up, knees tracking over toes. Full range of motion. One working set to failure can be enough.",
+      "3s controlled descent to parallel or below, 1s pause at bottom, drive up. Keep chest up, knees tracking over toes. Full range of motion.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 5,
@@ -423,7 +423,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["hamstrings", "glutes"],
     secondaryMuscles: ["lower-back"],
     mentzerTips:
-      "4s hinge down (feel the hamstring stretch), 1s pause at max stretch, 4s drive hips forward. Keep bar close to legs. Slight bend in knees. Back stays flat throughout.",
+      "3s hinge down (feel the hamstring stretch), 1s pause at max stretch, drive hips forward. Keep bar close to legs. Slight bend in knees. Back stays flat throughout.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2.5,
@@ -436,7 +436,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["hamstrings", "glutes"],
     secondaryMuscles: ["lower-back"],
     mentzerTips:
-      "4s hinge down (feel the hamstring stretch), 1s pause at max stretch, 4s drive hips forward. Keep dumbbells close to legs. Slight bend in knees. Back stays flat.",
+      "3s hinge down (feel the hamstring stretch), 1s pause at max stretch, drive hips forward. Keep dumbbells close to legs. Slight bend in knees. Back stays flat.",
     repRange: [6, 8],
     restSeconds: 120,
     weightIncrement: 2,
@@ -449,7 +449,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["hamstrings"],
     secondaryMuscles: [],
     mentzerTips:
-      "Lie face down on bench with dumbbell between feet. 4s lower to full extension, 1s pause, 4s curl up. Squeeze hamstrings hard at the top. No momentum.",
+      "Lie face down on bench with dumbbell between feet. 3s lower to full extension, 1s pause, curl up. Squeeze hamstrings hard at the top. No momentum.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -462,7 +462,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["hamstrings"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s release (resist the weight), 1s pause at full extension, 4s curl up. Squeeze hamstrings hard at peak contraction. Do not use momentum.",
+      "3s release (resist the weight), 1s pause at full extension, curl up. Squeeze hamstrings hard at peak contraction. Do not use momentum.",
     repRange: [8, 10],
     restSeconds: 60,
     weightIncrement: 2,
@@ -475,7 +475,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["calves"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s lower into deep stretch (heels below platform), 1s pause at full stretch, 4s raise to maximum contraction. Calves need the full range. Squeeze hard at top.",
+      "3s lower into deep stretch (heels below platform), 1s pause at full stretch, raise to maximum contraction. Calves need the full range. Squeeze hard at top.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2.5,
@@ -488,7 +488,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["calves"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s lower into deep stretch, 1s pause, 4s raise to full contraction. Calves respond to high reps and deep stretches. Full range of motion every rep.",
+      "3s lower into deep stretch, 1s pause, raise to full contraction. Calves respond to high reps and deep stretches. Full range of motion every rep.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2.5,
@@ -503,7 +503,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["lower-back", "glutes"],
     secondaryMuscles: ["hamstrings"],
     mentzerTips:
-      "4s lower into full flexion, 1s pause, 4s extend up to neutral spine. Do not hyperextend. Squeeze glutes and lower back at the top. Controlled movement throughout.",
+      "3s lower into full flexion, 1s pause, extend up to neutral spine. Do not hyperextend. Squeeze glutes and lower back at the top. Controlled movement throughout.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2.5,
@@ -516,7 +516,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["glutes"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s open legs to full stretch, 1s pause, 4s squeeze together. Focus on the inner thigh doing the work. Full range of motion on every rep.",
+      "3s open legs to full stretch, 1s pause, squeeze together. Focus on the inner thigh doing the work. Full range of motion on every rep.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2.5,
@@ -529,7 +529,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["glutes"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s bring legs together, 1s pause, 4s push apart. Targets the outer glutes and hip stabilizers. Keep back against the pad throughout.",
+      "3s bring legs together, 1s pause, push apart. Targets the outer glutes and hip stabilizers. Keep back against the pad throughout.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2.5,
@@ -544,7 +544,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["core"],
     secondaryMuscles: ["forearms"],
     mentzerTips:
-      "4s lower legs, 1s pause at bottom, 4s raise legs to parallel or higher. Do not swing. Swinging takes the work off your abs. Add weight between feet when bodyweight is easy.",
+      "3s lower legs, 1s pause at bottom, raise legs to parallel or higher. Do not swing. Swinging takes the work off your abs. Add weight between feet when bodyweight is easy.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 1,
@@ -557,7 +557,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["core"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s release up, 1s pause, 4s crunch down. Think about bringing ribs to hips. Do not pull with your arms. Let the abs do the work. Full range of motion.",
+      "3s release up, 1s pause, crunch down. Think about bringing ribs to hips. Do not pull with your arms. Let the abs do the work. Full range of motion.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2,
@@ -570,7 +570,7 @@ export const exercises: Exercise[] = [
     primaryMuscles: ["core"],
     secondaryMuscles: [],
     mentzerTips:
-      "4s extend back without losing tension, 1s pause, 4s crunch down hard. Keep the ribs pulling toward the pelvis and avoid turning it into a hip movement.",
+      "3s extend back without losing tension, 1s pause, crunch down hard. Keep the ribs pulling toward the pelvis and avoid turning it into a hip movement.",
     repRange: [10, 12],
     restSeconds: 60,
     weightIncrement: 2,
@@ -578,55 +578,6 @@ export const exercises: Exercise[] = [
 ];
 
 export const exerciseMap = new Map(exercises.map((e) => [e.id, e]));
-
-export function getExercise(id: string): Exercise | undefined {
-  return exerciseMap.get(id);
-}
-
-export function getExercisesByMuscle(muscle: string): Exercise[] {
-  const targetMuscle = muscle as MuscleGroup;
-  return exercises.filter((e) => e.primaryMuscles.includes(targetMuscle) || e.secondaryMuscles.includes(targetMuscle));
-}
-
-export const muscleGroupLabels: Record<string, string> = {
-  chest: "Chest",
-  "upper-chest": "Upper chest",
-  lats: "Lats",
-  "mid-back": "Mid back",
-  "lower-back": "Lower back",
-  "front-delts": "Front delts",
-  "side-delts": "Side delts",
-  "rear-delts": "Rear delts",
-  traps: "Traps",
-  biceps: "Biceps",
-  triceps: "Triceps",
-  forearms: "Forearms",
-  quads: "Quads",
-  hamstrings: "Hamstrings",
-  glutes: "Glutes",
-  calves: "Calves",
-  core: "Core",
-};
-
-export const muscleColors: Record<string, string> = {
-  chest: "#FF4444",
-  "upper-chest": "#FF4444",
-  lats: "#4488FF",
-  "mid-back": "#4488FF",
-  "lower-back": "#4488FF",
-  "front-delts": "#FFAA00",
-  "side-delts": "#FFAA00",
-  "rear-delts": "#FFAA00",
-  traps: "#88CCFF",
-  biceps: "#44DD44",
-  triceps: "#DD44DD",
-  forearms: "#66BB66",
-  quads: "#FF8844",
-  hamstrings: "#FFCC44",
-  glutes: "#FF6644",
-  calves: "#DDAA44",
-  core: "#CCCC44",
-};
 
 export const exerciseGroups = [
   { label: "Chest", muscles: ["chest", "upper-chest"] },
@@ -638,12 +589,6 @@ export const exerciseGroups = [
   { label: "Legs", muscles: ["quads", "hamstrings", "glutes", "calves"] },
   { label: "Abs", muscles: ["core"] },
 ] as const;
-
-export function getExercisesByGroup(groupLabel: string): Exercise[] {
-  const group = exerciseGroups.find((g) => g.label === groupLabel);
-  if (!group) return [];
-  return exercises.filter((e) => e.primaryMuscles.some((m) => (group.muscles as readonly string[]).includes(m)));
-}
 
 function applyOverrides(base: Exercise): Exercise | null {
   const { nameOverrides, removedIds } = useExerciseStore.getState();
@@ -676,13 +621,13 @@ export function getEffectiveExercises(): Exercise[] {
   return [...base, ...customExercises];
 }
 
-export function getEffectiveExercisesByGroup(groupLabel: string): Exercise[] {
+function getEffectiveExercisesByGroup(groupLabel: string): Exercise[] {
   const group = exerciseGroups.find((g) => g.label === groupLabel);
   if (!group) return [];
   return getEffectiveExercises().filter((e) => e.primaryMuscles.some((m) => (group.muscles as readonly string[]).includes(m)));
 }
 
-export function getAutoReplacement(exerciseId: string, excludeIds: string[]): Exercise | null {
+export function getAutoReplacement(exerciseId: string, excludeIds: string[], isAvailable: (id: string) => boolean = () => true): Exercise | null {
   const current = getEffectiveExercise(exerciseId);
   if (!current) return null;
 
@@ -691,7 +636,7 @@ export function getAutoReplacement(exerciseId: string, excludeIds: string[]): Ex
   if (!group) return null;
 
   const candidates = getEffectiveExercisesByGroup(group.label)
-    .filter((e) => e.id !== exerciseId && !excludeIds.includes(e.id));
+    .filter((e) => e.id !== exerciseId && !excludeIds.includes(e.id) && isAvailable(e.id));
   if (candidates.length === 0) return null;
 
   // Prefer same type (compound/isolation) and same primary muscle
@@ -707,7 +652,7 @@ export function getAutoReplacement(exerciseId: string, excludeIds: string[]): Ex
  * Its own sets still need rest between them. Only after its last set do you go
  * straight to the next exercise, and only when that exercise works the same muscle.
  */
-export const PRE_EXHAUST_SET_REST_SECONDS = 60;
+const PRE_EXHAUST_SET_REST_SECONDS = 60;
 
 /** Rest between two sets of the same exercise. */
 export function getSetRestSeconds(exercise: Exercise): number {
