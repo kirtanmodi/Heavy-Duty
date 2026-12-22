@@ -2,6 +2,17 @@
   command = "npm run build"
   publish = "dist"
 
+# Revalidate the update scripts while keeping versioned assets available offline.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
+[[headers]]
+  for = "/registerSW.js"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

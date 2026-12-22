@@ -1,5 +1,25 @@
 import { useSyncExternalStore } from "react";
 
+// A home-screen app can resume for days without a navigation. Fetch updates
+// in the background and leave the current workout or unsaved edit on screen.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  let lastCheck = 0;
+  const checkForUpdate = async () => {
+    if (document.hidden || !navigator.onLine || !navigator.serviceWorker.controller) return;
+    if (Date.now() - lastCheck < 5 * 60_000) return;
+    lastCheck = Date.now();
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration && !registration.installing) await registration.update();
+    } catch {
+      // A phone can report connectivity before the connection is usable.
+      lastCheck = 0;
+    }
+  };
+  document.addEventListener("visibilitychange", checkForUpdate);
+  window.addEventListener("online", checkForUpdate);
+}
+
 interface InstallEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
